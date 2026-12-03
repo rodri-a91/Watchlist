@@ -1131,6 +1131,12 @@ async function addItem(item) {
   state.items.unshift(data);
   onItemsChanged();
   clearSearch();
+  // Las series añadidas a la lista se siguen también en Próximos (si no se seguían ya)
+  if (data.type === 'tv' && !followedRow(data.tmdb_id)) {
+    followShow(data, { quiet: true }).then(ok => {
+      if (ok) showToast(`"${data.title}" añadida · también la sigues en Próximos`, { duration: 3500 });
+    });
+  }
   return true;
 }
 
@@ -1391,7 +1397,8 @@ function setSchedulesLoading(loading) {
 
 // Devuelve true si se ha guardado
 const followingNow = new Set();  // evita duplicar la serie con un doble clic
-async function followShow(item) {
+// quiet: no muestra alertas (se usa al seguir automáticamente desde Mi lista)
+async function followShow(item, { quiet = false } = {}) {
   if (!supabase) { alert('Configura primero config.js'); return false; }
   if (followedRow(item.tmdb_id) || followingNow.has(item.tmdb_id)) return true;
   followingNow.add(item.tmdb_id);
@@ -1407,7 +1414,8 @@ async function followShow(item) {
       .select()
       .single();
     if (error) {
-      alert(error.code === '23505' ? `Ya sigues "${item.title}".` : 'Error: ' + error.message);
+      if (quiet) console.error(`Error siguiendo ${item.title}:`, error);
+      else alert(error.code === '23505' ? `Ya sigues "${item.title}".` : 'Error: ' + error.message);
       return false;
     }
     state.followed.push(data);
