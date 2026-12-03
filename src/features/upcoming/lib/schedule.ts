@@ -1,7 +1,10 @@
 // ==========================================
 // Próximos — lógica pura del calendario de series seguidas
-// Sin DOM ni red: lo importan app.js y los tests (node --test test/)
+// Sin DOM ni red: lo importan los componentes de Próximos y los tests (npm test)
 // ==========================================
+
+import type { TMDBEpisodeRef, TMDBSeasonDetails, TMDBTVDetails } from '@/types/tmdb';
+import type { Bucket, Drop, Episode, EpisodeRef, MonthCell, SeasonInfo, Show, ShowClass } from '../types';
 
 // Las fechas van siempre como texto 'YYYY-MM-DD'. En ese formato el orden
 // alfabético coincide con el cronológico, así que se comparan con < y >.
@@ -14,29 +17,29 @@ const MONTHS_LONG  = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'ju
 
 // Fecha local de hoy. toISOString() daría la fecha en UTC, que en España
 // entre medianoche y la 1-2 de la mañana todavía es "ayer".
-export function todayISO(now = new Date()) {
+export function todayISO(now: Date = new Date()): string {
   return toISO(now);
 }
 
-function toISO(d) {
+function toISO(d: Date): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
-function fromISO(iso) {
+function fromISO(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, m - 1, d);  // medianoche local
 }
 
-export function addDays(iso, n) {
+export function addDays(iso: string, n: number): string {
   const d = fromISO(iso);
   d.setDate(d.getDate() + n);
   return toISO(d);
 }
 
 // "12 mar"; con el año solo si no es el de hoy: "12 mar 2027"
-export function formatShortDate(iso, today) {
+export function formatShortDate(iso: string, today?: string | null): string {
   const [y, m, d] = iso.split('-').map(Number);
   const base = `${d} ${MONTHS_SHORT[m - 1]}`;
   return today && today.slice(0, 4) === iso.slice(0, 4) ? base : `${base} ${y}`;
@@ -45,7 +48,7 @@ export function formatShortDate(iso, today) {
 // ---- Calendario mensual ----
 
 // Celdas de semanas completas (lunes a domingo) que cubren el mes 'YYYY-MM'
-export function monthGrid(ym) {
+export function monthGrid(ym: string): MonthCell[] {
   const [y, m] = ym.split('-').map(Number);
   const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7;  // lunes = 0
   const daysInMonth = new Date(y, m, 0).getDate();
@@ -56,12 +59,12 @@ export function monthGrid(ym) {
   });
 }
 
-export function shiftMonth(ym, n) {
+export function shiftMonth(ym: string, n: number): string {
   const [y, m] = ym.split('-').map(Number);
   return toISO(new Date(y, m - 1 + n, 1)).slice(0, 7);
 }
 
-export function monthTitle(ym) {
+export function monthTitle(ym: string): string {
   const [y, m] = ym.split('-').map(Number);
   return `${MONTHS_LONG[m - 1]} ${y}`;
 }
@@ -70,14 +73,16 @@ export function monthTitle(ym) {
 
 // Temporadas que hay que pedir a TMDB: la del último capítulo emitido, la del
 // próximo, la del puntero "voy por" y las que tienen estreno futuro. Nunca la 0 (especiales).
-export function seasonsToFetch(details, seenSeason, today) {
-  const nums = new Set();
+export function seasonsToFetch(
+  details: TMDBTVDetails, seenSeason: number | null | undefined, today: string,
+): number[] {
+  const nums = new Set<number>();
   const candidates = [
     details.last_episode_to_air?.season_number,
     details.next_episode_to_air?.season_number,
     seenSeason,
   ];
-  candidates.forEach(n => { if (n > 0) nums.add(n); });
+  candidates.forEach(n => { if (n != null && n > 0) nums.add(n); });
   (details.seasons || []).forEach(s => {
     if (s.season_number > 0 && s.air_date && s.air_date > today) nums.add(s.season_number);
   });
@@ -86,8 +91,10 @@ export function seasonsToFetch(details, seenSeason, today) {
 
 // Serie normalizada a partir de /tv/{id} y de las temporadas pedidas (/tv/{id}/season/{n}).
 // `loaded` dice qué temporadas tienen sus capítulos en `episodes`.
-export function normalizeShow(details, seasonDetails = []) {
-  const show = {
+export function normalizeShow(
+  details: TMDBTVDetails, seasonDetails: (TMDBSeasonDetails | null | undefined)[] = [],
+): Show {
+  const show: Show = {
     tmdbId:    details.id,
     title:     details.name,
     poster:    details.poster_path ?? null,
@@ -102,17 +109,19 @@ export function normalizeShow(details, seasonDetails = []) {
     episodes:  [],
     loaded:    [],
   };
-  return seasonDetails.filter(Boolean).reduce(mergeSeason, show);
+  return seasonDetails
+    .filter((s): s is TMDBSeasonDetails => !!s)
+    .reduce(mergeSeason, show);
 }
 
-function episodeRef(e) {
+function episodeRef(e: TMDBEpisodeRef | null | undefined): EpisodeRef | null {
   return e ? { season: e.season_number, episode: e.episode_number, airDate: e.air_date || null } : null;
 }
 
 // Añade (o sustituye) los capítulos de una temporada. Devuelve una serie nueva.
-export function mergeSeason(show, seasonDetail) {
+export function mergeSeason(show: Show, seasonDetail: TMDBSeasonDetails): Show {
   const number = seasonDetail.season_number;
-  const episodes = (seasonDetail.episodes || []).map(e => ({
+  const episodes: Episode[] = (seasonDetail.episodes || []).map(e => ({
     season:  number,
     episode: e.episode_number,
     name:    e.name || '',
@@ -131,23 +140,24 @@ export function mergeSeason(show, seasonDetail) {
 
 // Agrupa los capítulos de una serie que salen el mismo día en un "lanzamiento".
 // Así una temporada de Netflix (todos los capítulos a la vez) es un único bloque.
-export function groupDrops(show) {
+export function groupDrops(show: Show): Drop[] {
   const seasonInfo = new Map(show.seasons.map(s => [s.number, s]));
-  const groups = new Map();
+  const groups = new Map<string, Episode[]>();
   for (const e of show.episodes) {
     if (!e.airDate) continue;
     const key = `${e.season}|${e.airDate}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(e);
+    const group = groups.get(key);
+    if (group) group.push(e);
+    else groups.set(key, [e]);
   }
 
-  const drops = [...groups.values()].map(eps => {
+  const drops: Drop[] = [...groups.values()].map(eps => {
     const first = eps[0];
     const last = eps[eps.length - 1];
     const total = seasonInfo.get(first.season)?.episodeCount || 0;
     return {
       tmdbId:     show.tmdbId,
-      airDate:    first.airDate,
+      airDate:    first.airDate!,  // solo se agrupan capítulos con fecha
       season:     first.season,
       from:       first.episode,
       to:         last.episode,
@@ -175,10 +185,10 @@ export function groupDrops(show) {
   return drops.sort((a, b) => a.airDate.localeCompare(b.airDate) || a.season - b.season);
 }
 
-const caps = n => `${n} ${n === 1 ? 'cap' : 'caps'}`;
+const caps = (n: number) => `${n} ${n === 1 ? 'cap' : 'caps'}`;
 
 // Etiqueta larga (agenda): "T2 completa · 8 caps", "T2 · E1–E3", "T2E5 · Título"
-export function dropLabel(drop) {
+export function dropLabel(drop: Drop): string {
   const t = `T${drop.season}`;
   if (drop.announced) return drop.count ? `${t} · estreno · ${caps(drop.count)}` : `${t} · estreno`;
   if (drop.fullSeason) return `${t} completa · ${caps(drop.count)}`;
@@ -187,7 +197,7 @@ export function dropLabel(drop) {
 }
 
 // Etiqueta corta (chips del calendario): "T2 ▣ 8", "T2 E1–3", "T2E5", "T3 ★"
-export function dropShortLabel(drop) {
+export function dropShortLabel(drop: Drop): string {
   const t = `T${drop.season}`;
   if (drop.announced) return `${t} ★`;
   if (drop.fullSeason) return `${t} ▣ ${drop.count}`;
@@ -196,7 +206,7 @@ export function dropShortLabel(drop) {
 }
 
 // Bloque de la agenda para una fecha, o null si queda fuera (más de 7 días atrás)
-export function bucketFor(iso, today) {
+export function bucketFor(iso: string, today: string): Bucket | null {
   if (iso < addDays(today, -7)) return null;
   if (iso < today) return 'past';
   if (iso === today) return 'today';
@@ -210,7 +220,7 @@ export function bucketFor(iso, today) {
 
 const ENDED_STATUSES = ['Ended', 'Canceled'];
 
-export const STATUS_LABELS = {
+export const STATUS_LABELS: Record<string, string> = {
   'Returning Series': 'En curso',
   'In Production':    'En producción',
   'Planned':          'Planeada',
@@ -221,10 +231,12 @@ export const STATUS_LABELS = {
 
 // Último capítulo emitido de una temporada (su número), con los capítulos cargados
 // si los hay y, si no, con lo que dice la ficha de la serie.
-export function airedInSeason(show, season, today) {
+export function airedInSeason(
+  show: Show, season: Pick<SeasonInfo, 'number' | 'episodeCount'>, today: string,
+): number {
   if (show.loaded.includes(season.number)) {
     return show.episodes
-      .filter(e => e.season === season.number && e.airDate && e.airDate <= today)
+      .filter(e => e.season === season.number && e.airDate != null && e.airDate <= today)
       .reduce((max, e) => Math.max(max, e.episode), 0);
   }
   const last = show.lastAired;
@@ -237,7 +249,7 @@ export function airedInSeason(show, season, today) {
 // premiere: próxima temporada con fecha { season, airDate }
 // waiting:  renovada, sin fecha
 // ended:    finalizada o cancelada
-export function classifyShow(show, today) {
+export function classifyShow(show: Show, today: string): ShowClass {
   const last = show.lastAired;
   const next = show.nextToAir;
 
@@ -254,22 +266,26 @@ export function classifyShow(show, today) {
   }
   const upcoming = show.seasons.find(s => s.airDate && s.airDate > today);
   if (upcoming) {
-    return { state: 'premiere', season: upcoming.number, airDate: upcoming.airDate };
+    return { state: 'premiere', season: upcoming.number, airDate: upcoming.airDate! };
   }
-  if (ENDED_STATUSES.includes(show.status)) return { state: 'ended' };
+  if (show.status && ENDED_STATUSES.includes(show.status)) return { state: 'ended' };
   return { state: 'waiting' };
 }
 
 // Si el "voy por" cubre todos los capítulos del lanzamiento (si cae a mitad, aún queda algo por ver)
-export function isDropSeen(drop, seenSeason, seenEpisode) {
-  if (seenSeason == null) return false;
+export function isDropSeen(
+  drop: Pick<Drop, 'season' | 'to'>, seenSeason: number | null | undefined, seenEpisode: number | null | undefined,
+): boolean {
+  if (seenSeason == null || seenEpisode == null) return false;
   if (seenSeason !== drop.season) return seenSeason > drop.season;
   return drop.to != null && seenEpisode >= drop.to;
 }
 
 // Capítulos ya emitidos después del puntero "voy por". null si no hay puntero.
-export function pendingCount(show, seenSeason, seenEpisode, today) {
-  if (seenSeason == null) return null;
+export function pendingCount(
+  show: Show, seenSeason: number | null | undefined, seenEpisode: number | null | undefined, today: string,
+): number | null {
+  if (seenSeason == null || seenEpisode == null) return null;
   let total = 0;
   for (const s of show.seasons) {
     if (s.number < seenSeason) continue;
@@ -280,7 +296,7 @@ export function pendingCount(show, seenSeason, seenEpisode, today) {
 }
 
 // "T1 · 5/8 episodios", "T3 · 12 mar", "Renovada", "Finalizada"
-export function statusText(cls, today) {
+export function statusText(cls: ShowClass, today: string): string {
   switch (cls.state) {
     case 'airing': {
       if (cls.total) return `T${cls.season} · ${cls.aired}/${cls.total} episodios`;
@@ -289,12 +305,11 @@ export function statusText(cls, today) {
     case 'premiere': return `T${cls.season} · ${formatShortDate(cls.airDate, today)}`;
     case 'waiting':  return 'Renovada';
     case 'ended':    return 'Finalizada';
-    default:         return '';
   }
 }
 
 // null sin puntero: en ese caso no se muestra nada
-export function pendingText(n) {
+export function pendingText(n: number | null): string | null {
   if (n == null) return null;
   if (n === 0) return 'Al día';
   return n === 1 ? 'Te falta 1' : `Te faltan ${n}`;

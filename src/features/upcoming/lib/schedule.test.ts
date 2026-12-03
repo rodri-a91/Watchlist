@@ -1,17 +1,17 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
+import { assert, test } from 'vitest';
+import type { TMDBSeasonDetails, TMDBTVDetails } from '@/types/tmdb';
 import {
   todayISO, addDays, formatShortDate, monthGrid, shiftMonth, monthTitle,
   seasonsToFetch, normalizeShow, mergeSeason, groupDrops, dropLabel, dropShortLabel,
   bucketFor, classifyShow, pendingCount, statusText, pendingText, isDropSeen,
-} from '../schedule.js';
+} from './schedule';
 
 const TODAY = '2026-10-27';  // martes
 
 // --- Datos con la forma de TMDB ---
 
 // Capítulos de una temporada: dates[i] es la fecha del capítulo i+1
-function season(number, dates, { finaleAt } = {}) {
+function season(number: number, dates: (string | null)[], { finaleAt }: { finaleAt?: number } = {}): TMDBSeasonDetails {
   return {
     season_number: number,
     episodes: dates.map((d, i) => ({
@@ -23,8 +23,11 @@ function season(number, dates, { finaleAt } = {}) {
   };
 }
 
-function details({ id = 1, status = 'Returning Series', seasons, last, next }) {
-  const ref = r => r && { season_number: r[0], episode_number: r[1], air_date: r[2] };
+type Ref = [number, number, string | null] | null | undefined;
+function details({ id = 1, status = 'Returning Series', seasons, last, next }: {
+  id?: number; status?: string; seasons: [number, string | null, number][]; last?: Ref; next?: Ref;
+}): TMDBTVDetails {
+  const ref = (r: Ref) => r && { season_number: r[0], episode_number: r[1], air_date: r[2] };
   return {
     id,
     name: `Serie ${id}`,
@@ -37,7 +40,7 @@ function details({ id = 1, status = 'Returning Series', seasons, last, next }) {
   };
 }
 
-const weekly = (start, n) => Array.from({ length: n }, (_, i) => addDays(start, 7 * i));
+const weekly = (start: string, n: number) => Array.from({ length: n }, (_, i) => addDays(start, 7 * i));
 
 // Netflix: temporada 2 completa el 30 oct, la 1 ya emitida
 const netflixDetails = details({
@@ -84,7 +87,7 @@ test('monthGrid: semanas completas de lunes a domingo', () => {
   assert.equal(cells[0].iso, '2026-09-28');
   assert.equal(cells[0].inMonth, false);
   assert.equal(cells[3].iso, '2026-10-01');
-  assert.equal(cells.at(-1).iso, '2026-11-01');
+  assert.equal(cells.at(-1)!.iso, '2026-11-01');
   assert.equal(cells.filter(c => c.inMonth).length, 31);
 });
 
@@ -202,7 +205,7 @@ test('isDropSeen: visto solo si el puntero cubre el lanzamiento entero', () => {
   assert.equal(isDropSeen(drop, 3, 6), true);
   assert.equal(isDropSeen(drop, 4, 1), true);   // ya en la temporada siguiente
   assert.equal(isDropSeen(drop, 2, 10), false);
-  assert.equal(isDropSeen({ season: 4, from: 1, to: null }, 4, 3), false);  // estreno sin capítulos fechados
+  assert.equal(isDropSeen({ season: 4, to: null }, 4, 3), false);  // estreno sin capítulos fechados
 });
 
 test('pendingCount: sin puntero, a mitad y al día', () => {
