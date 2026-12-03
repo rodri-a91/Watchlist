@@ -5,6 +5,7 @@ import { deleteItemRow, fetchItems, insertItem, restoreItemRow, updateItemRow, t
 import { itemLabel } from '../utils/items';
 import { resolveDuration, resolveEpisodeCount, resolveRating } from '../utils/resolve';
 import { WatchlistContext, type LoadStatus } from '../watchlist-context';
+import { PlatformDialog, type AddCandidate, type DialogTarget, type SavedFields } from './PlatformDialog';
 
 // Rellena la duración, los capítulos y la nota de los títulos que no los tienen
 // (p. ej. guardados antes de que existieran esos cálculos). Cada título se intenta
@@ -14,10 +15,22 @@ const missingDuration = (i: WatchlistItem) => i.duration_minutes == null;
 const missingEpisodes = (i: WatchlistItem) => i.type === 'tv' && i.episode_count == null;
 const missingRating   = (i: WatchlistItem) => i.rating == null;
 
+interface Props {
+  children: ReactNode;
+  // Avisa a quien monta la lista de que se ha añadido un título (la app lo usa
+  // para limpiar el buscador y seguir las series en Próximos)
+  onItemAdded?: (item: WatchlistItem) => void;
+}
+
 // La lista del usuario y todas las operaciones sobre ella. Los cambios son optimistas:
-// se ven al momento y, si Supabase falla, se deshacen.
-export function WatchlistProvider({ children }: { children: ReactNode }) {
+// se ven al momento y, si Supabase falla, se deshacen. También monta el diálogo de
+// añadir/editar, que se abre desde el buscador y desde las tarjetas.
+export function WatchlistProvider({ children, onItemAdded }: Props) {
   const [items, setItems] = useState<WatchlistItem[]>([]);
+  const [dialog, setDialog] = useState<DialogTarget | null>(null);
+  // Siempre la última versión de la función que pasa la app, sin tener que recrear addItem
+  const onItemAddedRef = useRef(onItemAdded);
+  onItemAddedRef.current = onItemAdded;
   const [status, setStatus] = useState<LoadStatus>('loading');
   const showToast = useToast();
 
@@ -68,6 +81,13 @@ export function WatchlistProvider({ children }: { children: ReactNode }) {
   useEffect(() => { load(); }, [load]);
 
   const addItem = useCallback(async (item: NewItem) => {
+    // Comprobación local antes de llamar al servidor (considera la temporada)
+    const duplicate = itemsRef.current.some(i =>
+      i.tmdb_id === item.tmdb_id && i.type === item.type && i.season_number === item.season_number);
+    if (duplicate) {
+      alert(`"${itemLabel(item)}" ya está en tu lista.`);
+      return null;
+    }
     const { data, error } = await insertItem(item);
     if (error) {
       // 23505 = unique_violation en PostgreSQL (red de seguridad por si el chequeo local falla)
@@ -75,6 +95,7 @@ export function WatchlistProvider({ children }: { children: ReactNode }) {
       return null;
     }
     setItems(list => [data, ...list]);
+    onItemAddedRef.current?.(data);
     return data;
   }, []);
 
@@ -131,9 +152,31 @@ export function WatchlistProvider({ children }: { children: ReactNode }) {
     });
   }, [load, restoreItem, showToast]);
 
+  const openAddDialog = useCallback((item: AddCandidate) => setDialog({ mode: 'add', item }), []);
+  const openEditDialog = useCallback((id: string) => {
+    const item = itemsRef.current.find(i => i.id === id);
+    if (item) setDialog({ mode: 'edit', item });
+  }, []);
+
+  async function saveDialog(target: DialogTarget, fields: SavedFields) {
+    if (target.mode === 'add') return (await addItem({ ...target.item, ...fields })) != null;
+    return updateItem(target.item.id, fields);
+  }
+
   const value = useMemo(
-    () => ({ items, status, addItem, updateItem, toggleWatched, deleteItem }),
-    [items, status, addItem, updateItem, toggleWatched, deleteItem],
+    () => ({ items, status, addItem, updateItem, toggleWatched, deleteItem, openAddDialog, openEditDialog }),
+    [items, status, addItem, updateItem, toggleWatched, deleteItem, openAddDialog, openEditDialog],
   );
-  return <WatchlistContext.Provider value={value}>{children}</WatchlistContext.Provider>;
+  return (
+    <WatchlistContext.Provider value={value}>
+      {children}
+      {/* key: cada apertura monta un diálogo nuevo, con su estado limpio */}
+      {dialog && (
+        <PlatformDialog key={`${dialog.mode}:${dialog.mode === 'edit' ? dialog.item.id : dialog.item.tmdb_id}`}
+                        target={dialog}
+                        onClose={() => setDialog(null)}
+                        onSave={fields => saveDialog(dialog, fields)} />
+      )}
+    </WatchlistContext.Provider>
+  );
 }

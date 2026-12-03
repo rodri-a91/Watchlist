@@ -53,3 +53,13 @@ export function presentGenres(items: WatchlistItem[]): string[] {
   items.forEach(item => (item.genres || []).forEach(g => present.add(g)));
   return [...present].sort((a, b) => a.localeCompare(b, 'es'));
 }
+
+// Distintivo para un resultado de búsqueda que ya está en la lista, o null.
+// Para series con temporadas sueltas indica cuáles: "T1 · T3 en tu lista".
+export function inListLabel(items: WatchlistItem[], item: { tmdb_id: number; type: MediaType }): string | null {
+  const entries = items.filter(i => i.tmdb_id === item.tmdb_id && i.type === item.type);
+  if (entries.length === 0) return null;
+  if (entries.some(i => i.season_number == null)) return 'En tu lista';
+  const seasons = entries.map(i => i.season_number!).sort((a, b) => a - b);
+  return `${seasons.map(n => `T${n}`).join(' · ')} en tu lista`;
+}

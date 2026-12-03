@@ -1,34 +1,87 @@
 import { useState } from 'react';
+import { useToast } from '@/components/toast/useToast';
+import type { SearchItem } from '@/features/search/api/search';
+import { SearchSection } from '@/features/search/components/SearchSection';
+import { useSearch } from '@/features/search/hooks/useSearch';
+import { FollowedProvider } from '@/features/upcoming/components/FollowedProvider';
+import { useFollowed } from '@/features/upcoming/hooks/useFollowed';
 import { WatchlistProvider } from '@/features/watchlist/components/WatchlistProvider';
 import { WatchlistSection } from '@/features/watchlist/components/WatchlistSection';
+import { useWatchlist } from '@/features/watchlist/hooks/useWatchlist';
+import { inListLabel } from '@/features/watchlist/utils/items';
 import { loadPrefs, savePrefs, type Tab } from '@/lib/prefs';
+import type { WatchlistItem } from '@/types/api';
 import { Tabs } from './Tabs';
 
-// La app con sesión iniciada: pestañas, buscador y las dos secciones.
-// WatchlistProvider carga la lista una vez y la comparte con todo lo de dentro.
-// Las dos secciones se quedan montadas y se ocultan con `hidden`, así al cambiar
-// de pestaña no se pierde su estado (filtros, calendario…).
+type Search = ReturnType<typeof useSearch>;
+
+// La app con sesión iniciada. Aquí se conectan las features entre sí (ninguna importa
+// a otra): el buscador añade a Mi lista o sigue en Próximos, y una serie añadida a la
+// lista se sigue también en Próximos.
 export function AppMain() {
+  return (
+    <FollowedProvider>
+      <WithFollowed />
+    </FollowedProvider>
+  );
+}
+
+function WithFollowed() {
+  const search = useSearch();
+  const { followedRow, followShow } = useFollowed();
+  const showToast = useToast();
+
+  function onItemAdded(item: WatchlistItem) {
+    search.clear();
+    // Las series añadidas a la lista se siguen también en Próximos (si no se seguían ya)
+    if (item.type === 'tv' && !followedRow(item.tmdb_id)) {
+      followShow(item, { quiet: true }).then(ok => {
+        if (ok) showToast(`"${item.title}" añadida · también la sigues en Próximos`, { duration: 3500 });
+      });
+    }
+  }
+
+  return (
+    <WatchlistProvider onItemAdded={onItemAdded}>
+      <Main search={search} />
+    </WatchlistProvider>
+  );
+}
+
+function Main({ search }: { search: Search }) {
   const [tab, setTab] = useState<Tab>(() => loadPrefs().tab);
+  const { items, openAddDialog } = useWatchlist();
+  const { followedRow, followShow } = useFollowed();
+  const upcoming = tab === 'upcoming';
 
   function changeTab(next: Tab) {
     setTab(next);
     savePrefs({ tab: next });
   }
 
+  function onSelect(item: SearchItem) {
+    if (!upcoming) return openAddDialog(item);
+    // En Próximos se sigue directamente; si ya la sigues, se abre su ficha
+    if (followedRow(item.tmdb_id)) return;  // fase 6: ficha de la serie
+    followShow(item).then(ok => { if (ok) search.clear(); });
+  }
+
   return (
-    <WatchlistProvider>
-      <main>
-        <Tabs tab={tab} onChange={changeTab} />
+    <main>
+      <Tabs tab={tab} onChange={changeTab} />
 
-        {/* Fase 4: buscador */}
+      <SearchSection
+        query={search.query} onQueryChange={search.search} status={search.status} results={search.results}
+        onlySeries={upcoming}
+        badgeFor={item => (upcoming ? (followedRow(item.tmdb_id) ? 'Siguiendo' : null) : inListLabel(items, item))}
+        onSelect={onSelect}
+      />
 
-        <WatchlistSection hidden={tab !== 'list'} />
+      <WatchlistSection hidden={upcoming} />
 
-        <section className="upcoming-section" hidden={tab !== 'upcoming'}>
-          <p className="loading-state">Próximos: pendiente de portar (fase 6).</p>
-        </section>
-      </main>
-    </WatchlistProvider>
+      <section className="upcoming-section" hidden={!upcoming}>
+        <p className="loading-state">Próximos: pendiente de portar (fase 6).</p>
+      </section>
+    </main>
   );
 }

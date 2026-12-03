@@ -11,7 +11,7 @@ import { ItemCard } from './ItemCard';
 const ANIMATION_MS = 800;
 
 export function WatchlistSection({ hidden }: { hidden: boolean }) {
-  const { items, status, toggleWatched, deleteItem } = useWatchlist();
+  const { items, status, toggleWatched, deleteItem, openEditDialog } = useWatchlist();
 
   // Preferencias guardadas: se leen una sola vez, al montar
   const [prefs] = useState(loadPrefs);
@@ -63,7 +63,7 @@ export function WatchlistSection({ hidden }: { hidden: boolean }) {
         {status === 'ready' && visible.map((item, i) => (
           <ItemCard key={item.id} item={item} index={i}
                     onOpen={() => { /* fase 5: ficha de detalle */ }}
-                    onEdit={() => { /* fase 4: diálogo de plataformas */ }}
+                    onEdit={() => openEditDialog(item.id)}
                     onToggleWatched={() => toggleWatched(item.id)}
                     onDelete={() => deleteItem(item.id)} />
         ))}
