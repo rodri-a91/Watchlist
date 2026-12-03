@@ -4,6 +4,7 @@ import type { SearchItem } from '@/features/search/api/search';
 import { SearchSection } from '@/features/search/components/SearchSection';
 import { useSearch } from '@/features/search/hooks/useSearch';
 import { FollowedProvider } from '@/features/upcoming/components/FollowedProvider';
+import { UpcomingSection } from '@/features/upcoming/components/UpcomingSection';
 import { useFollowed } from '@/features/upcoming/hooks/useFollowed';
 import { WatchlistProvider } from '@/features/watchlist/components/WatchlistProvider';
 import { WatchlistSection } from '@/features/watchlist/components/WatchlistSection';
@@ -51,7 +52,7 @@ function WithFollowed() {
 function Main({ search }: { search: Search }) {
   const [tab, setTab] = useState<Tab>(() => loadPrefs().tab);
   const { items, openAddDialog } = useWatchlist();
-  const { followedRow, followShow, unfollowShow } = useFollowed();
+  const { followedRow, followShow, unfollowShow, openShowDialog } = useFollowed();
   const upcoming = tab === 'upcoming';
 
   function changeTab(next: Tab) {
@@ -62,7 +63,7 @@ function Main({ search }: { search: Search }) {
   function onSelect(item: SearchItem) {
     if (!upcoming) return openAddDialog(item);
     // En Próximos se sigue directamente; si ya la sigues, se abre su ficha
-    if (followedRow(item.tmdb_id)) return;  // fase 6: ficha de la serie
+    if (followedRow(item.tmdb_id)) return openShowDialog(item.tmdb_id);
     followShow(item).then(ok => { if (ok) search.clear(); });
   }
 
@@ -85,9 +86,7 @@ function Main({ search }: { search: Search }) {
         }}
       />
 
-      <section className="upcoming-section" hidden={!upcoming}>
-        <p className="loading-state">Próximos: pendiente de portar (fase 6).</p>
-      </section>
+      <UpcomingSection hidden={!upcoming} />
     </main>
   );
 }
