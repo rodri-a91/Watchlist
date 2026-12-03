@@ -4,7 +4,8 @@ Lista unificada de películas y series pendientes entre todas tus plataformas de
 
 ## Stack
 
-- HTML + CSS + JavaScript vanilla (ES modules)
+- [React](https://react.dev) + TypeScript, con [Vite](https://vite.dev) para el servidor de desarrollo y el build
+- [Vitest](https://vitest.dev) para los tests
 - [Supabase](https://supabase.com) — base de datos PostgreSQL en la nube
 - [TMDB](https://www.themoviedb.org/) — API de metadatos de pelis y series
 
@@ -97,10 +98,34 @@ Para que nadie más pueda crearse una cuenta en tu app:
 
 ### 5. Configurar el proyecto
 
-Abre `config.js` y pon tus valores reales. El archivo se sube al repo a propósito, porque Vercel lo sirve tal cual y no hay paso de build:
+Copia `.env.example` como `.env.local` y pon tus valores reales. `.env.local` está en `.gitignore`, así que no se sube al repo:
 
-- `SUPABASE_URL` y `SUPABASE_ANON_KEY` los encuentras en Supabase → **Project Settings → API**
-- `TMDB_API_KEY` es la que acabas de copiar
+- `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` los encuentras en Supabase → **Project Settings → API**
+- `VITE_TMDB_API_KEY` es la que acabas de copiar
+
+Vite solo deja llegar al navegador las variables que empiezan por `VITE_`. Si falta alguna, la app enseña una pantalla de "Falta configuración" en vez de fallar a medias.
+
+## Estructura
+
+Sigue la idea de [bulletproof-react](https://github.com/alan2207/bulletproof-react): el código se agrupa por funcionalidad y no por tipo de archivo.
+
+```
+src/
+  app/         composición: proveedores, pestañas y lo que une unas features con otras
+  config/      variables de entorno, plataformas y géneros
+  lib/         clientes de Supabase y TMDB, localStorage, preferencias
+  components/  piezas compartidas: Dialog, toast, cabecera y extras de la ficha, tráiler
+  hooks/       hooks compartidos (tema, ancho de la barra de scroll)
+  features/
+    auth/      login, sesión y barra de usuario
+    search/    buscador de TMDB
+    watchlist/ Mi lista: tarjetas, filtros, alta/edición y ficha
+    upcoming/  Próximos: agenda, calendario, "voy por" y ficha de la serie
+  types/       tipos de las tablas y de TMDB
+  utils/       formato de duraciones y capítulos
+```
+
+Cada feature tiene sus propias carpetas `api/`, `components/`, `hooks/`, `utils/`... Las features **no se importan entre sí**: lo que las conecta (por ejemplo, seguir en Próximos una serie que añades a Mi lista) se resuelve en `src/app/AppMain.tsx`.
 
 ## Próximos (series que sigues)
 
@@ -117,19 +142,22 @@ Los datos de TMDB se guardan 12 horas en el navegador (`localStorage`). El botó
 
 ## Tests
 
-La lógica de fechas y calendario (`schedule.js`) tiene tests sin dependencias:
+La lógica de fechas y calendario (`src/features/upcoming/lib/schedule.ts`) tiene tests con Vitest:
 
 ```
-node --test
+npm test
 ```
 
 ## Ejecutar en local
 
-Como el proyecto usa ES modules, no puedes abrir `index.html` con doble clic directamente — necesitas un servidor local. Opciones:
+Necesitas [Node.js](https://nodejs.org) (versión 20 o superior).
 
-- **VS Code**: instala la extensión "Live Server" y haz clic derecho → Open with Live Server.
-- **Python**: en la carpeta del proyecto, `python -m http.server` y abre `http://localhost:8000`.
-- **Node**: `npx serve` en la carpeta del proyecto.
+```
+npm install      # la primera vez
+npm run dev      # servidor de desarrollo en http://localhost:5173, se recarga al guardar
+npm run build    # comprueba los tipos y genera la versión final en dist/
+npm run preview  # sirve dist/ para probar el build
+```
 
 ## Desplegar online (gratis)
 
@@ -137,15 +165,16 @@ Como el proyecto usa ES modules, no puedes abrir `index.html` con doble clic dir
 
 1. Sube el proyecto a un repositorio de GitHub.
 2. Entra en [vercel.com](https://vercel.com), conecta tu cuenta de GitHub.
-3. Importa el repositorio. Vercel detectará que es estático y lo desplegará.
-4. Cada `git push` actualiza automáticamente la versión en producción.
+3. Importa el repositorio. `vercel.json` le indica que es un proyecto Vite: ejecuta `npm run build` y publica `dist/`.
+4. En **Settings → Environment Variables** añade las tres variables `VITE_*` para Production y Preview.
+5. Cada `git push` a `main` actualiza producción; las otras ramas generan una URL de Preview.
 
 ### Opción B — Netlify
 
-Mismo flujo en [netlify.com](https://netlify.com).
+Mismo flujo en [netlify.com](https://netlify.com): comando de build `npm run build`, carpeta `dist` y las mismas variables de entorno.
 
 ## Sobre la seguridad
 
-Este proyecto usa autenticación por email + contraseña gestionada por Supabase Auth. Solo el usuario que tú crees en Supabase puede acceder, y cada usuario solo ve sus propias filas (`user_id` + RLS). Las claves que viven en `config.js` son seguras de exponer en el frontend: la `SUPABASE_ANON_KEY` está diseñada para eso y, gracias a las políticas RLS, no permite leer ni escribir nada sin haber iniciado sesión. La `TMDB_API_KEY` tampoco es sensible.
+Este proyecto usa autenticación por email + contraseña gestionada por Supabase Auth. Solo el usuario que tú crees en Supabase puede acceder, y cada usuario solo ve sus propias filas (`user_id` + RLS). Las claves de las variables `VITE_*` acaban dentro del JavaScript que descarga el navegador, así que no son secretas, pero son seguras de exponer: la `SUPABASE_ANON_KEY` está diseñada para eso y, gracias a las políticas RLS, no permite leer ni escribir nada sin haber iniciado sesión. La `TMDB_API_KEY` tampoco es sensible.
 
 La sesión se guarda en `localStorage` del navegador, así que solo necesitas hacer login una vez por dispositivo. Si quieres invalidar todas las sesiones, en Supabase puedes ir a **Authentication → Users**, abrir tu usuario y forzar logout.
