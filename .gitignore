@@ -5,3 +5,10 @@ Thumbs.db
 # Carpetas de editores
 .vscode/
 .idea/
+# Dependencias y build
+node_modules/
+dist/
+
+# Claves locales (en Vercel van como variables de entorno)
+.env.local
+.env.*.local
