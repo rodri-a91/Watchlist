@@ -3,6 +3,7 @@ import { loadPrefs, savePrefs, type SortOption, type ViewMode } from '@/lib/pref
 import { toggledSet } from '@/utils/sets';
 import { useWatchlist } from '../hooks/useWatchlist';
 import { filterItems, presentGenres, sortItems, type TypeFilter } from '../utils/items';
+import { DetailDialog, type FollowControl } from './DetailDialog';
 import { Filters } from './Filters';
 import { ItemCard } from './ItemCard';
 
@@ -10,7 +11,12 @@ import { ItemCard } from './ItemCard';
 // (la animación más larga: 400 ms de retraso + 300 ms de fundido)
 const ANIMATION_MS = 800;
 
-export function WatchlistSection({ hidden }: { hidden: boolean }) {
+interface Props {
+  hidden: boolean;
+  follow?: FollowControl;   // botón "Seguir en Próximos" de la ficha
+}
+
+export function WatchlistSection({ hidden, follow }: Props) {
   const { items, status, toggleWatched, deleteItem, openEditDialog } = useWatchlist();
 
   // Preferencias guardadas: se leen una sola vez, al montar
@@ -24,6 +30,10 @@ export function WatchlistSection({ hidden }: { hidden: boolean }) {
 
   // Activa desde el principio para que las tarjetas ya nazcan con la clase;
   // se quita cuando ha terminado la animación de la carga
+  // Ficha abierta (por id: se pinta siempre la versión al día del título)
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const detailItem = detailId ? items.find(i => i.id === detailId) : undefined;
+
   const [animateIn, setAnimateIn] = useState(true);
   useEffect(() => {
     if (status !== 'ready') return;
@@ -62,7 +72,7 @@ export function WatchlistSection({ hidden }: { hidden: boolean }) {
       <div className={`watchlist-grid${viewMode === 'list' ? ' list-view' : ''}${animateIn ? ' animate-in' : ''}`}>
         {status === 'ready' && visible.map((item, i) => (
           <ItemCard key={item.id} item={item} index={i}
-                    onOpen={() => { /* fase 5: ficha de detalle */ }}
+                    onOpen={() => setDetailId(item.id)}
                     onEdit={() => openEditDialog(item.id)}
                     onToggleWatched={() => toggleWatched(item.id)}
                     onDelete={() => deleteItem(item.id)} />
@@ -76,6 +86,9 @@ export function WatchlistSection({ hidden }: { hidden: boolean }) {
       {status === 'loading' && <p className="loading-state">Cargando tu lista…</p>}
       {status === 'error' && (
         <p className="loading-state">No se pudo cargar tu lista. Recarga la página para reintentarlo.</p>
+      )}
+      {detailItem && (
+        <DetailDialog key={detailItem.id} item={detailItem} follow={follow} onClose={() => setDetailId(null)} />
       )}
     </section>
   );

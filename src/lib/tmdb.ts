@@ -3,7 +3,7 @@
 import { env } from '@/config/env';
 import { PLATFORMS, PROVIDER_REGION, TMDB_PROVIDERS, type PlatformId } from '@/config/platforms';
 import type {
-  MediaType, TMDBFullDetails, TMDBMovieDetails, TMDBSeasonDetails, TMDBTVDetails, TMDBWatchProviders,
+  MediaType, TMDBFullDetails, TMDBMovieDetails, TMDBSeasonDetails, TMDBTVDetails, TMDBVideo, TMDBWatchProviders,
 } from '@/types/tmdb';
 
 const TMDB_BASE = 'https://api.themoviedb.org/3';
@@ -122,4 +122,13 @@ export function averageEpisodeRuntime(seasonDetails: TMDBSeasonDetails): number 
   if (runtimes.length === 0) return null;
   const avg = runtimes.reduce((a, b) => a + b, 0) / runtimes.length;
   return Math.round(avg);
+}
+
+// Tráiler de YouTube: preferimos en español y oficial. Devuelve la clave del vídeo o null.
+export function findTrailer(details: { videos?: { results: TMDBVideo[] } } | null | undefined): string | null {
+  const videos = (details?.videos?.results || [])
+    .filter(v => v.site === 'YouTube' && (v.type === 'Trailer' || v.type === 'Teaser'));
+  const score = (v: TMDBVideo) => (v.iso_639_1 === 'es' ? 4 : 0) + (v.type === 'Trailer' ? 2 : 0) + (v.official ? 1 : 0);
+  const best = [...videos].sort((a, b) => score(b) - score(a))[0];
+  return best?.key ?? null;
 }

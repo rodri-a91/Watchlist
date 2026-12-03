@@ -51,7 +51,7 @@ function WithFollowed() {
 function Main({ search }: { search: Search }) {
   const [tab, setTab] = useState<Tab>(() => loadPrefs().tab);
   const { items, openAddDialog } = useWatchlist();
-  const { followedRow, followShow } = useFollowed();
+  const { followedRow, followShow, unfollowShow } = useFollowed();
   const upcoming = tab === 'upcoming';
 
   function changeTab(next: Tab) {
@@ -77,7 +77,13 @@ function Main({ search }: { search: Search }) {
         onSelect={onSelect}
       />
 
-      <WatchlistSection hidden={upcoming} />
+      <WatchlistSection
+        hidden={upcoming}
+        follow={{
+          isFollowing: tmdbId => !!followedRow(tmdbId),
+          toggle: item => (followedRow(item.tmdb_id) ? unfollowShow(item.tmdb_id) : followShow(item)),
+        }}
+      />
 
       <section className="upcoming-section" hidden={!upcoming}>
         <p className="loading-state">Próximos: pendiente de portar (fase 6).</p>
