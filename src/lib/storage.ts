@@ -15,3 +15,17 @@ export function writeJSON(key: string, value: unknown): void {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {}
 }
+
+export function removeKey(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {}
+}
+
+export function keysWithPrefix(prefix: string): string[] {
+  try {
+    return Object.keys(localStorage).filter(k => k.startsWith(prefix));
+  } catch {
+    return [];
+  }
+}

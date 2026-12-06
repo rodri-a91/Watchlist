@@ -1,36 +1,46 @@
 // Calendario de cada serie seguida, sacado de TMDB y guardado en el navegador
-import { readJSON, writeJSON } from '@/lib/storage';
+import { keysWithPrefix, readJSON, removeKey, writeJSON } from '@/lib/storage';
 import {
   ENGLISH, fetchSeasonDetails, fetchTVDetails, forgetTVDetails, SEASON_WITH_VIDEOS, tmdbLimit,
 } from '@/lib/tmdb';
 import type { FollowedShow } from '@/types/api';
 import type { TMDBEpisode, TMDBSeasonDetails } from '@/types/tmdb';
-import { normalizeShow, seasonsToFetch, todayISO } from '../lib/schedule';
+import { normalizeShow, scheduleTTL, seasonsToFetch, todayISO } from '../lib/schedule';
 import type { Show } from '../types';
 
 // ---- Caché de calendarios (por navegador) ----
-// La serie ya normalizada, 12 h. Son datos públicos de TMDB, no hace falta borrarlos al salir.
-const SCHEDULE_TTL = 12 * 60 * 60 * 1000;
-const scheduleKey = (tmdbId: number) => `watchlist:schedule:${tmdbId}`;
+// La serie ya normalizada. Son datos públicos de TMDB, no hace falta borrarlos al salir.
+// Cuánto vale cada una depende de la serie: ver scheduleTTL en lib/schedule.ts.
+const SCHEDULE_PREFIX = 'watchlist:schedule:';
+const scheduleKey = (tmdbId: number) => `${SCHEDULE_PREFIX}${tmdbId}`;
 
-export function readScheduleCache(tmdbId: number): Show | null {
+// También devuelve las caducadas (fresh: false): se pintan mientras llega la versión nueva
+export function readScheduleCache(tmdbId: number): { show: Show; fresh: boolean } | null {
   const cached = readJSON<{ fetchedAt: number; show: Show }>(scheduleKey(tmdbId));
-  if (cached?.show?.loaded && Date.now() - cached.fetchedAt < SCHEDULE_TTL) return cached.show;
-  return null;
+  if (!cached?.show?.loaded) return null;
+  const fresh = Date.now() - cached.fetchedAt < scheduleTTL(cached.show, todayISO());
+  return { show: cached.show, fresh };
 }
 
 export function writeScheduleCache(show: Show): void {
   writeJSON(scheduleKey(show.tmdbId), { fetchedAt: Date.now(), show });
 }
 
-// force: ignora la caché ("Actualizar")
-export async function loadSchedule(row: FollowedShow, force: boolean): Promise<Show> {
-  if (!force) {
-    const cached = readScheduleCache(row.tmdb_id);
-    if (cached) return cached;
-  } else {
-    forgetTVDetails(row.tmdb_id);  // si no, "Actualizar" reutilizaría la ficha en memoria
+export function forgetScheduleCache(tmdbId: number): void {
+  removeKey(scheduleKey(tmdbId));
+}
+
+// Borra los calendarios de series que ya no sigues (p. ej. dejadas de seguir en otro dispositivo)
+export function pruneScheduleCache(followedIds: Set<number>): void {
+  for (const key of keysWithPrefix(SCHEDULE_PREFIX)) {
+    if (!followedIds.has(Number(key.slice(SCHEDULE_PREFIX.length)))) removeKey(key);
   }
+}
+
+// Pide a TMDB el calendario de una serie y lo guarda en la caché.
+// force: "Actualizar", olvida también la ficha que hubiera en memoria
+export async function loadSchedule(row: FollowedShow, force: boolean): Promise<Show> {
+  if (force) forgetTVDetails(row.tmdb_id);
   const details = await tmdbLimit(() => fetchTVDetails(row.tmdb_id));
   const numbers = seasonsToFetch(details, row.seen_season, todayISO());
   const seasons = await Promise.all(numbers.map(n =>

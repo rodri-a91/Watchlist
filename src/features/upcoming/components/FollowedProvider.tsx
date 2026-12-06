@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { fetchSuggestedPlatforms } from '@/lib/tmdb';
 import type { FollowedShow } from '@/types/api';
 import { deleteFollowed, fetchFollowed, insertFollowed, updateFollowed } from '../api/followed';
-import { fetchSeasonForSchedule, loadSchedule, readScheduleCache, writeScheduleCache } from '../api/schedule';
+import {
+  fetchSeasonForSchedule, forgetScheduleCache, loadSchedule, pruneScheduleCache, readScheduleCache, writeScheduleCache,
+} from '../api/schedule';
 import { FollowedContext, type FollowedValue, type ShowRef } from '../followed-context';
 import { mergeSeason } from '../lib/schedule';
 import type { Show } from '../types';
@@ -34,27 +36,49 @@ export function FollowedProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  // Carga de TMDB los calendarios que faltan (o todos, con force). Se pintan todos
-  // juntos al terminar, como antes.
+  const staleIds = useRef(new Set<number>());    // en pantalla con la caché caducada
+  const loadingIds = useRef(new Set<number>());  // pidiéndose ahora mismo a TMDB
+
+  // Carga de TMDB los calendarios que faltan o están caducados (o todos, con force).
+  // Se pintan por tandas según llegan (como mucho cada 300 ms): con 100+ series,
+  // esperar a la última dejaba la sección vacía, y repintar con cada una es caro.
   const refreshSchedules = useCallback(async (force: boolean) => {
-    const rows = followedRef.current.filter(row => force || !schedulesRef.current.has(row.tmdb_id));
+    const rows = followedRef.current.filter(row => !loadingIds.current.has(row.tmdb_id) && (
+      force || !schedulesRef.current.has(row.tmdb_id) || staleIds.current.has(row.tmdb_id)));
     if (rows.length === 0) return;
+    rows.forEach(row => loadingIds.current.add(row.tmdb_id));
     setSchedulesLoading(true);
-    const loaded: Show[] = [];
+
+    let pending: Show[] = [];
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const flush = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      const batch = pending;
+      pending = [];
+      if (batch.length === 0) return;
+      updateSchedules(map => {
+        for (const show of batch) {
+          // Solo si se sigue todavía (puede haberse dejado de seguir mientras tanto)
+          if (followedRef.current.some(f => f.tmdb_id === show.tmdbId)) map.set(show.tmdbId, show);
+        }
+      });
+    };
+
     await Promise.all(rows.map(async row => {
       try {
-        loaded.push(await loadSchedule(row, force));
+        pending.push(await loadSchedule(row, force));
+        staleIds.current.delete(row.tmdb_id);
+        if (!timer) timer = setTimeout(flush, 300);
       } catch (err) {
+        // Si había una versión caducada en pantalla, se queda (y se reintenta la próxima vez)
         console.error(`Error cargando el calendario de ${row.title}:`, err);
+      } finally {
+        loadingIds.current.delete(row.tmdb_id);
       }
     }));
-    updateSchedules(map => {
-      for (const show of loaded) {
-        // Solo si se sigue todavía (puede haberse dejado de seguir mientras tanto)
-        if (followedRef.current.some(f => f.tmdb_id === show.tmdbId)) map.set(show.tmdbId, show);
-      }
-    });
-    setSchedulesLoading(false);
+    flush();
+    setSchedulesLoading(loadingIds.current.size > 0);
   }, [updateSchedules]);
 
   const load = useCallback(async () => {
@@ -67,16 +91,23 @@ export function FollowedProvider({ children }: { children: ReactNode }) {
     }
     followedRef.current = data ?? [];
     setFollowed(followedRef.current);
-    // Lo que haya en caché se pinta ya; el resto llega con refreshSchedules
-    updateSchedules(map => {
-      for (const row of followedRef.current) {
-        const cached = readScheduleCache(row.tmdb_id);
-        if (cached) map.set(row.tmdb_id, cached);
-      }
-    });
+    pruneScheduleCache(new Set(followedRef.current.map(row => row.tmdb_id)));
+    // Lo que haya en caché se pinta ya, aunque esté caducado; lo que falta o ha
+    // caducado llega con refreshSchedules. La caché se lee fuera del updater de
+    // setState para que schedulesRef esté al día antes de llamar a refreshSchedules.
+    const next = new Map(schedulesRef.current);
+    staleIds.current.clear();
+    for (const row of followedRef.current) {
+      const cached = readScheduleCache(row.tmdb_id);
+      if (!cached) continue;
+      next.set(row.tmdb_id, cached.show);
+      if (!cached.fresh) staleIds.current.add(row.tmdb_id);
+    }
+    schedulesRef.current = next;
+    setSchedules(next);
     setStatus('ready');
     refreshSchedules(false);
-  }, [refreshSchedules, updateSchedules]);
+  }, [refreshSchedules]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -134,6 +165,8 @@ export function FollowedProvider({ children }: { children: ReactNode }) {
     followedRef.current = followedRef.current.filter(f => f.tmdb_id !== tmdbId);
     setFollowed(followedRef.current);
     updateSchedules(map => map.delete(tmdbId));
+    staleIds.current.delete(tmdbId);
+    forgetScheduleCache(tmdbId);
     const { error } = await deleteFollowed(row.id);
     if (error) { alert('Error: ' + error.message); load(); }
     return true;

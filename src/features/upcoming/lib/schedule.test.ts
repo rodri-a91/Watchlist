@@ -3,7 +3,7 @@ import type { TMDBSeasonDetails, TMDBTVDetails } from '@/types/tmdb';
 import {
   todayISO, addDays, formatShortDate, monthGrid, shiftMonth, monthTitle,
   seasonsToFetch, normalizeShow, mergeSeason, groupDrops, dropLabel, dropShortLabel,
-  bucketFor, classifyShow, pendingCount, statusText, pendingText, isDropSeen,
+  bucketFor, classifyShow, pendingCount, statusText, pendingText, isDropSeen, scheduleTTL,
 } from './schedule';
 
 const TODAY = '2026-10-27';  // martes
@@ -232,4 +232,39 @@ test('pendingText', () => {
   assert.equal(pendingText(0), 'Al día');
   assert.equal(pendingText(1), 'Te falta 1');
   assert.equal(pendingText(4), 'Te faltan 4');
+});
+
+// --- Caducidad de la caché ---
+
+const HOURS = (n: number) => n * 60 * 60 * 1000;
+const DAYS = (n: number) => HOURS(24 * n);
+
+test('scheduleTTL: en emisión o con estreno cerca, 12 h', () => {
+  assert.equal(scheduleTTL(weeklyShow, TODAY), HOURS(12));   // próximo capítulo el 3 nov
+  assert.equal(scheduleTTL(netflix, TODAY), HOURS(12));      // T2 sale el 30 oct
+});
+
+test('scheduleTTL: finalizada o cancelada, 14 días', () => {
+  const ended = normalizeShow(details({ status: 'Ended', seasons: [[1, '2020-01-01', 8]], last: [1, 8, '2020-02-19'] }));
+  const canceled = normalizeShow(details({ status: 'Canceled', seasons: [[1, '2020-01-01', 8]], last: [1, 8, '2020-02-19'] }));
+  assert.equal(scheduleTTL(ended, TODAY), DAYS(14));
+  assert.equal(scheduleTTL(canceled, TODAY), DAYS(14));
+});
+
+test('scheduleTTL: renovada sin fecha o estreno lejano, 3 días', () => {
+  const waiting = normalizeShow(details({ seasons: [[1, '2025-01-01', 8], [2, null, 0]], last: [1, 8, '2025-02-19'] }));
+  const farPremiere = normalizeShow(details({
+    seasons: [[1, '2025-01-01', 8], [2, '2027-03-01', 8]], last: [1, 8, '2025-02-19'], next: [2, 1, '2027-03-01'],
+  }));
+  assert.equal(scheduleTTL(waiting, TODAY), DAYS(3));
+  assert.equal(scheduleTTL(farPremiere, TODAY), DAYS(3));
+  // Al acercarse el estreno, la misma caché pasa a 12 h
+  assert.equal(scheduleTTL(farPremiere, '2027-02-20'), HOURS(12));
+});
+
+test('scheduleTTL: próximo capítulo con fecha ya pasada (datos viejos), 12 h', () => {
+  const stale = normalizeShow(details({
+    status: 'Ended', seasons: [[1, '2026-09-01', 8]], last: [1, 5, '2026-10-06'], next: [1, 6, '2026-10-13'],
+  }));
+  assert.equal(scheduleTTL(stale, TODAY), HOURS(12));
 });

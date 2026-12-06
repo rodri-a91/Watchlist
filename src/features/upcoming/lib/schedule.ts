@@ -272,6 +272,25 @@ export function classifyShow(show: Show, today: string): ShowClass {
   return { state: 'waiting' };
 }
 
+// ---- Caducidad de la caché de calendarios ----
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+// Cuánto vale el calendario guardado de una serie. Se calcula al leer la caché (no al
+// guardarla), así una serie cuyo estreno se acerca pasa sola a refrescarse más a menudo.
+// - Algo sale en las próximas 2 semanas (o TMDB tiene un próximo capítulo ya pasado): 12 h
+// - Finalizada o cancelada: 14 días (casi nunca cambia)
+// - El resto (renovada sin fecha, estreno lejano): 3 días
+export function scheduleTTL(show: Show, today: string): number {
+  const soon = addDays(today, 14);
+  const nextDate = show.nextToAir?.airDate;
+  const seasonSoon = show.seasons.some(s => s.airDate && s.airDate >= today && s.airDate <= soon);
+  if ((nextDate && nextDate <= soon) || seasonSoon) return 12 * HOUR;
+  if (show.status && ENDED_STATUSES.includes(show.status)) return 14 * DAY;
+  return 3 * DAY;
+}
+
 // Si el "voy por" cubre todos los capítulos del lanzamiento (si cae a mitad, aún queda algo por ver)
 export function isDropSeen(
   drop: Pick<Drop, 'season' | 'to'>, seenSeason: number | null | undefined, seenEpisode: number | null | undefined,
