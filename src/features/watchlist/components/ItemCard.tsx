@@ -4,16 +4,20 @@ import { posterURL } from '@/lib/tmdb';
 import type { WatchlistItem } from '@/types/api';
 import { formatDuration, formatEpisodes } from '@/utils/format';
 
+// Recién marcado como visto: 'stamp' mientras cae el sello, 'leaving' mientras la tarjeta sale
+export type WatchPhase = 'stamp' | 'leaving';
+
 interface Props {
   item: WatchlistItem;
   index: number;          // para escalonar la animación de entrada
+  watchPhase?: WatchPhase;
   onOpen: () => void;
   onEdit: () => void;
   onToggleWatched: () => void;
   onDelete: () => void;
 }
 
-export function ItemCard({ item, index, onOpen, onEdit, onToggleWatched, onDelete }: Props) {
+export function ItemCard({ item, index, watchPhase, onOpen, onEdit, onToggleWatched, onDelete }: Props) {
   const typeLabel = item.type === 'movie' ? 'Película' : 'Serie';
   const metaParts: (string | number)[] = [item.year ?? '—'];
   if (item.episode_count != null) metaParts.push(formatEpisodes(item.episode_count));
@@ -29,7 +33,8 @@ export function ItemCard({ item, index, onOpen, onEdit, onToggleWatched, onDelet
   };
 
   return (
-    <div className={`item-card${item.watched ? ' watched' : ''}`}
+    <div className={`item-card${item.watched ? ' watched' : ''}${watchPhase ? ' just-watched' : ''}${watchPhase === 'leaving' ? ' leaving' : ''}`}
+         data-id={item.id}  /* lo usa WatchlistSection para recolocar las tarjetas con animación */
          style={{ animationDelay: `${Math.min(index * 25, 400)}ms` }}>
       <div className={`item-poster item-open${item.poster_path ? '' : ' no-image'}`}
            role="button" tabIndex={0} aria-label={`Ver ficha de ${item.title}`}
@@ -37,7 +42,8 @@ export function ItemCard({ item, index, onOpen, onEdit, onToggleWatched, onDelet
            onClick={onOpen} onKeyDown={onPosterKey}>
         <span className="item-type-badge">{typeLabel}</span>
         {!item.poster_path && <em>?</em>}
-        <div className="watched-stamp">visto</div>
+        {/* El span aparte: al marcar como visto se anima el texto, no el velo oscuro */}
+        <div className="watched-stamp"><span>visto</span></div>
       </div>
       <div className="item-info">
         <h3 className="item-title item-open" onClick={onOpen}>

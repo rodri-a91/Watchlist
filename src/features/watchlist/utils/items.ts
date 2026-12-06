@@ -13,12 +13,14 @@ export interface Filters {
   showWatched: boolean;
   platforms: Set<string>;
   genres: Set<string>;
+  // Vistos que se muestran aunque showWatched sea false (los que están animando su salida)
+  keep?: ReadonlySet<string>;
 }
 
 export function filterItems(items: WatchlistItem[], f: Filters): WatchlistItem[] {
   return items.filter(item => {
     if (f.type !== 'all' && item.type !== f.type) return false;
-    if (!f.showWatched && item.watched) return false;
+    if (!f.showWatched && item.watched && !f.keep?.has(item.id)) return false;
     if (f.platforms.size > 0 && !item.platforms?.some(p => f.platforms.has(p))) return false;
     if (f.genres.size > 0 && !item.genres?.some(g => f.genres.has(g))) return false;
     return true;

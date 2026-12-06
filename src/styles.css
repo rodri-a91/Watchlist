@@ -528,11 +528,22 @@ main {
   align-items: center;
   justify-content: center;
   background: rgba(13, 12, 10, 0.55);
-  font-family: 'Fraunces', serif;
-  font-style: italic;
-  font-size: 32px;
-  color: var(--accent);
+  font-family: 'Geist Mono', monospace;
+  font-size: 15px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.25em;
+  color: #e6b563; /* fijo (el acento del tema oscuro): el sello siempre va sobre el velo oscuro */
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+/* El recuadro del sello. letter-spacing deja hueco tras la última letra:
+   se compensa con menos relleno a la derecha */
+.watched-stamp span {
+  display: inline-block;  /* transform (animación) no se aplica a elementos inline */
+  padding: 6px calc(12px - 0.25em) 6px 12px;
+  border: 2px solid currentColor;
+  border-radius: 4px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
 }
 .item-card.watched .watched-stamp { display: flex; }
 
@@ -662,6 +673,46 @@ main {
 }
 .watchlist-grid.list-view .item-type-badge,
 .watchlist-grid.list-view .watched-stamp { display: none; }
+
+/* === Marcar como visto (.just-watched, ver WatchlistSection) ===
+   El sello "visto" cae sobre el póster como un sello de goma, el póster acusa el golpe
+   y, si los vistos están ocultos, la tarjeta sale (.leaving). Las duraciones tienen
+   que cuadrar con STAMP_MS y LEAVE_MS. */
+@keyframes stampIn {
+  0%   { opacity: 0; transform: scale(2.6) rotate(-20deg); }
+  45%  { opacity: 1; transform: scale(0.9) rotate(-4deg); }
+  65%  { transform: scale(1.08) rotate(2deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
+}
+@keyframes stampShade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes stampHit {
+  0%, 100% { transform: scale(1); }
+  40%      { transform: scale(0.95); }
+}
+@keyframes cardLeave {
+  to { opacity: 0; transform: scale(0.85); }
+}
+/* Mientras cae el sello, la tarjeta no se atenúa todavía */
+.item-card.just-watched { opacity: 1; }
+.item-card.just-watched .watched-stamp { animation: stampShade 0.25s ease-out; }
+.item-card.just-watched .watched-stamp span { animation: stampIn 0.5s cubic-bezier(0.3, 0.7, 0.4, 1); }
+.item-card.just-watched .item-poster { animation: stampHit 0.25s ease-out 0.2s; }
+/* !important: el estilo en línea de la tarjeta trae el retraso de la animación de entrada
+   (el shorthand lo pone a 0) */
+.item-card.leaving {
+  animation: cardLeave 0.3s ease-in forwards !important;
+  pointer-events: none;
+}
+/* En la vista de lista el sello no se ve; durante la animación, en pequeño sobre la miniatura */
+.watchlist-grid.list-view .item-card.just-watched .watched-stamp { display: flex; font-size: 8px; letter-spacing: 0.1em; }
+.watchlist-grid.list-view .item-card.just-watched .watched-stamp span {
+  padding: 2px calc(3px - 0.1em) 2px 3px;
+  border-width: 1px;
+  border-radius: 2px;
+}
 
 .watchlist-grid.list-view .item-info {
   flex: 1;
