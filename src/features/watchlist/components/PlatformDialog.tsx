@@ -132,7 +132,7 @@ export function PlatformDialog({ target, onClose, onSave }: Props) {
   };
 
   return (
-    <Dialog onClose={onClose}>
+    <Dialog onClose={onClose} closeOnBackdrop>
       <form method="dialog" className="dialog-content" onSubmit={e => e.preventDefault()}>
         <header className="dialog-header">
           <h2>¿Dónde está disponible?</h2>

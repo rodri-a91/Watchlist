@@ -19,13 +19,20 @@ export function Dialog({ className = 'dialog', ariaLabel, onClose, closeOnBackdr
     // Sin limpieza: al quitarlo del DOM, el navegador lo saca también de la capa superior
   }, []);
 
-  // El fondo (::backdrop) cuenta como el propio <dialog>: el clic llega con target === dialog
+  // El fondo (::backdrop) cuenta como el propio <dialog>: el clic llega con target === dialog.
+  // Pero si pulsas dentro (p. ej. seleccionando texto) y sueltas fuera, el navegador también
+  // manda el clic al <dialog>: por eso el botón tiene que haberse pulsado ya fuera.
+  const pressedOutside = useRef(false);
+  const onMouseDown = (e: MouseEvent<HTMLDialogElement>) => {
+    pressedOutside.current = e.target === e.currentTarget;
+  };
   const onClick = (e: MouseEvent<HTMLDialogElement>) => {
-    if (closeOnBackdrop && e.target === e.currentTarget) onClose();
+    if (closeOnBackdrop && pressedOutside.current && e.target === e.currentTarget) onClose();
   };
 
   return (
-    <dialog ref={ref} className={className} aria-label={ariaLabel} onClose={onClose} onClick={onClick}>
+    <dialog ref={ref} className={className} aria-label={ariaLabel} onClose={onClose}
+            onMouseDown={onMouseDown} onClick={onClick}>
       {children}
     </dialog>
   );
