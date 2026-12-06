@@ -57,16 +57,19 @@ export function Calendar({ drops, today, month, selectedDay, loading, onNav, onS
                  onClick={() => onSelectDay(iso)} onKeyDown={e => onDayKey(e, iso)}>
               <span className="cal-num">{Number(iso.slice(8))}</span>
               <div className="cal-chips">
-                {/* El final de temporada lleva una bandera (en móvil, un aro alrededor del punto) */}
+                {/* Estreno de temporada: estrella. Final: bandera (en móvil, un aro alrededor del punto).
+                    Una temporada que sale entera el mismo día lleva las dos. */}
                 {dayDrops.map(({ drop, row }) => (
                   <button key={`${row.tmdb_id}|${drop.season}`} type="button"
-                          className={['cal-chip', drop.finale ? 'finale' : '', isDropSeen(drop, row.seen_season, row.seen_episode) ? 'seen' : ''].filter(Boolean).join(' ')}
+                          className={['cal-chip', drop.premiere || drop.finale ? 'has-icons' : '', drop.finale ? 'finale' : '',
+                            isDropSeen(drop, row.seen_season, row.seen_episode) ? 'seen' : ''].filter(Boolean).join(' ')}
                           style={platformColor(showColor(row))}
-                          title={`${row.title} · ${dropLabel(drop)}${drop.finale ? ' · final de temporada' : ''}`}
+                          title={`${row.title} · ${dropLabel(drop)}${drop.premiere && !drop.announced ? ' · estreno de temporada' : ''}${drop.finale ? ' · final de temporada' : ''}`}
                           // El chip abre la serie; sin stopPropagation el clic llegaría también al día
                           onClick={e => { e.stopPropagation(); onOpen(row.tmdb_id); }}>
                     <span className="cal-chip-text">{row.title} <b>{dropShortLabel(drop)}</b></span>
-                    {drop.finale && <span className="cal-finale" aria-label="final de temporada">⚑</span>}
+                    {drop.premiere && <span className="cal-icon" aria-label="estreno de temporada">★</span>}
+                    {drop.finale && <span className="cal-icon" aria-label="final de temporada">⚑</span>}
                   </button>
                 ))}
               </div>

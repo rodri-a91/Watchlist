@@ -1489,9 +1489,11 @@ details.summary-group > summary { cursor: pointer; list-style-position: inside; 
   text-overflow: ellipsis;
 }
 .cal-chip b { color: var(--text-muted); font-weight: 500; }
-.cal-chip.finale { display: flex; align-items: center; gap: 4px; }
-.cal-chip.finale .cal-chip-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cal-finale { color: var(--accent); flex-shrink: 0; font-size: 11px; line-height: 1; }
+.cal-chip.has-icons { display: flex; align-items: center; gap: 4px; }
+.cal-chip.has-icons .cal-chip-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Estreno (★) y final de temporada (⚑) */
+.cal-icon { color: var(--accent); flex-shrink: 0; font-size: 11px; line-height: 1; }
+.cal-icon + .cal-icon { margin-left: -2px; }
 .cal-chip:hover { background: var(--border); }
 .cal-chip.seen { opacity: 0.6; }
 .cal-chip.seen:hover { opacity: 1; }
@@ -1702,7 +1704,7 @@ details.summary-group > summary { cursor: pointer; list-style-position: inside; 
     pointer-events: none;
   }
   .cal-chip-text,
-  .cal-finale { display: none; }
+  .cal-icon { display: none; }
   .cal-chip.finale { display: block; box-shadow: 0 0 0 1.5px var(--bg), 0 0 0 3px var(--accent); }
   .agenda-side .item-platforms { display: none; }
   .episode-bar { gap: 2px; }

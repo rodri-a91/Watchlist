@@ -196,10 +196,11 @@ export function dropLabel(drop: Drop): string {
   return drop.name ? `${t}E${drop.from} · ${drop.name}` : `${t}E${drop.from}`;
 }
 
-// Etiqueta corta (chips del calendario): "T2 ▣ 8", "T2 E1–3", "T2E5", "T3 ★"
+// Etiqueta corta (chips del calendario): "T2 ▣ 8", "T2 E1–3", "T2E5", "T3".
+// El estreno (★) y el final (⚑) no van aquí: el calendario los pinta como iconos aparte
 export function dropShortLabel(drop: Drop): string {
   const t = `T${drop.season}`;
-  if (drop.announced) return `${t} ★`;
+  if (drop.announced) return t;
   if (drop.fullSeason) return `${t} ▣ ${drop.count}`;
   if (drop.count > 1) return `${t} E${drop.from}–${drop.to}`;
   return `${t}E${drop.from}`;

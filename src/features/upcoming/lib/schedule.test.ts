@@ -161,6 +161,8 @@ test('groupDrops: temporada futura con fecha pero sin capítulos en TMDB', () =>
   assert.equal(drops.length, 1);
   assert.equal(drops[0].announced, true);
   assert.equal(dropLabel(drops[0]), 'T2 · estreno');
+  assert.equal(dropShortLabel(drops[0]), 'T2');   // la ★ la pone el calendario como icono
+  assert.equal(drops[0].premiere, true);
 });
 
 test('bucketFor: bloques de la agenda', () => {
