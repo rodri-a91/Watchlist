@@ -1619,6 +1619,15 @@ details.summary-group > summary { cursor: pointer; list-style-position: inside; 
   border-radius: 0 0 6px 6px;
 }
 .ep-info-body .detail-overview { font-size: 13px; }
+.ep-credit { margin-bottom: 8px; }
+.ep-credit + .ep-credit { margin-top: -6px; }
+.ep-credit-label {
+  margin-right: 4px;
+  font-family: 'Geist Mono', monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
 .ep-still {
   display: block;
   width: 100%;

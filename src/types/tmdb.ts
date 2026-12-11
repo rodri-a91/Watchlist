@@ -25,6 +25,7 @@ export interface TMDBEpisode {
   episode_type?: string;
   runtime?: number | null;
   still_path?: string | null;
+  crew?: TMDBPerson[];
 }
 
 export interface TMDBVideo {

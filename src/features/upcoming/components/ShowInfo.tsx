@@ -7,7 +7,7 @@ import type { FollowedShow } from '@/types/api';
 import type { TMDBFullDetails, TMDBSeasonDetails, TMDBTVDetails } from '@/types/tmdb';
 import { fetchSeasonInfo } from '../api/schedule';
 import { formatShortDate, todayISO } from '../lib/schedule';
-import { showInfoMeta } from '../utils/showInfo';
+import { episodeCredits, showInfoMeta } from '../utils/showInfo';
 
 type Details = TMDBFullDetails & Partial<TMDBTVDetails>;
 
@@ -95,7 +95,7 @@ function SeasonInfo({ row, details, number }: { row: FollowedShow; details: Deta
       {episodes.length === 0 ? (
         <p className="detail-loading">TMDB aún no tiene los capítulos de esta temporada.</p>
       ) : (
-        // Cada capítulo se despliega con <details>: sinopsis, duración y fotograma
+        // Cada capítulo se despliega con <details>: fotograma, duración, dirección y guion, y sinopsis
         <ol className="episode-list">
           {episodes.map(e => (
             <li key={e.episode_number}>
@@ -108,6 +108,11 @@ function SeasonInfo({ row, details, number }: { row: FollowedShow; details: Deta
                 <div className="ep-info-body">
                   {e.still_path && <img className="ep-still" src={TMDB_BACKDROP + e.still_path} alt="" loading="lazy" />}
                   {e.runtime ? <p className="detail-meta">{e.runtime} min</p> : null}
+                  {episodeCredits(e).map(c => (
+                    <p key={c.label} className="detail-people ep-credit">
+                      <span className="ep-credit-label">{c.label}</span> {c.names.join(', ')}
+                    </p>
+                  ))}
                   <p className="detail-overview">{e.overview?.trim() || <em>Sin sinopsis.</em>}</p>
                 </div>
               </details>
