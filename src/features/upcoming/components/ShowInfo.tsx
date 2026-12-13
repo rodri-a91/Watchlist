@@ -112,7 +112,8 @@ function SeasonInfo({ tmdbId, title, details, number }: { tmdbId: number; title:
           {episodes.map(e => (
             <li key={e.episode_number}>
               <details className="ep-info">
-                <summary className="episode-row">
+                {/* future: aún sin emitir (o sin fecha), atenuado como en el "voy por" */}
+                <summary className={`episode-row${e.air_date && e.air_date <= today ? '' : ' future'}`}>
                   <span className="ep-num">E{e.episode_number}</span>
                   <span className="ep-name">{e.name || `Capítulo ${e.episode_number}`}</span>
                   <span className="ep-date">{e.air_date ? formatShortDate(e.air_date, today) : 'sin fecha'}</span>

@@ -1611,6 +1611,7 @@ details.summary-group > summary { cursor: pointer; list-style-position: inside; 
 .show-season-overview { margin-bottom: 12px; font-size: 13px; color: var(--text-muted); }
 .ep-info summary { list-style: none; }
 .ep-info summary::-webkit-details-marker { display: none; }
+.ep-info summary.future { cursor: pointer; }  /* atenuado, pero se sigue pudiendo desplegar */
 .ep-info[open] summary { border-color: var(--border-strong); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .ep-info-body {
   padding: 10px;
