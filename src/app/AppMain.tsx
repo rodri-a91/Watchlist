@@ -4,6 +4,7 @@ import type { SearchItem } from '@/features/search/api/search';
 import { SearchSection } from '@/features/search/components/SearchSection';
 import { useSearch } from '@/features/search/hooks/useSearch';
 import { FollowedProvider } from '@/features/upcoming/components/FollowedProvider';
+import { ShowSeasons } from '@/features/upcoming/components/ShowInfo';
 import { UpcomingSection } from '@/features/upcoming/components/UpcomingSection';
 import { useFollowed } from '@/features/upcoming/hooks/useFollowed';
 import { WatchlistProvider } from '@/features/watchlist/components/WatchlistProvider';
@@ -84,6 +85,7 @@ function Main({ search }: { search: Search }) {
           isFollowing: tmdbId => !!followedRow(tmdbId),
           toggle: item => (followedRow(item.tmdb_id) ? unfollowShow(item.tmdb_id) : followShow(item)),
         }}
+        Seasons={ShowSeasons}
       />
 
       <UpcomingSection hidden={!upcoming} />

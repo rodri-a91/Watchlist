@@ -14,7 +14,6 @@ type Details = TMDBFullDetails & Partial<TMDBTVDetails>;
 // Ficha completa de una serie seguida (misma hoja que el "voy por", con ← para volver)
 export function ShowInfo({ row, initialSeason, onBack }: { row: FollowedShow; initialSeason: number | null; onBack: () => void }) {
   const [details, setDetails] = useState<Details | null | 'error'>(null);
-  const [season, setSeason] = useState(initialSeason);
 
   useEffect(() => {
     let active = true;  // se cerró o se volvió atrás mientras tanto
@@ -26,10 +25,6 @@ export function ShowInfo({ row, initialSeason, onBack }: { row: FollowedShow; in
   }, [row.tmdb_id]);
 
   const loaded = details && details !== 'error' ? details : null;
-  const seasons = (loaded?.seasons || []).filter(s => s.season_number > 0);
-  // Si la temporada de la hoja no existe en la ficha, la última
-  const current = season != null && seasons.some(s => s.season_number === season)
-    ? season : seasons.at(-1)?.season_number ?? null;
 
   return (
     <>
@@ -46,23 +41,7 @@ export function ShowInfo({ row, initialSeason, onBack }: { row: FollowedShow; in
         {loaded && (
           <>
             <DetailExtra item={{ type: 'tv', title: row.title, season_number: null }} details={loaded} withTrailer={false} />
-            {seasons.length > 0 ? (
-              <>
-                <h3 className="dialog-section-title">Temporadas</h3>
-                <div className="filter-group show-seasons">
-                  {seasons.map(s => (
-                    <button key={s.season_number} type="button"
-                            className={`chip${s.season_number === current ? ' active' : ''}`}
-                            onClick={() => setSeason(s.season_number)}>
-                      T{s.season_number}
-                    </button>
-                  ))}
-                </div>
-                {current != null && <SeasonInfo key={current} row={row} details={loaded} number={current} />}
-              </>
-            ) : (
-              <Trailer title={row.title} details={loaded} />
-            )}
+            <ShowSeasons tmdbId={row.tmdb_id} title={row.title} details={loaded} initialSeason={initialSeason} />
           </>
         )}
       </div>
@@ -70,18 +49,51 @@ export function ShowInfo({ row, initialSeason, onBack }: { row: FollowedShow; in
   );
 }
 
+interface SeasonsProps {
+  tmdbId: number;
+  title: string;
+  details: TMDBFullDetails;
+  initialSeason: number | null;
+}
+
+// Botones de temporada con sus capítulos. También lo usa la ficha de Mi lista (se lo pasa la app).
+export function ShowSeasons({ tmdbId, title, details, initialSeason }: SeasonsProps) {
+  const [season, setSeason] = useState(initialSeason);
+  const seasons = (('seasons' in details && details.seasons) || []).filter(s => s.season_number > 0);
+  // Si la temporada pedida no existe en la ficha, la última
+  const current = season != null && seasons.some(s => s.season_number === season)
+    ? season : seasons.at(-1)?.season_number ?? null;
+
+  if (seasons.length === 0) return <Trailer title={title} details={details} />;
+  return (
+    <>
+      <h3 className="dialog-section-title">Temporadas</h3>
+      <div className="filter-group show-seasons">
+        {seasons.map(s => (
+          <button key={s.season_number} type="button"
+                  className={`chip${s.season_number === current ? ' active' : ''}`}
+                  onClick={() => setSeason(s.season_number)}>
+            T{s.season_number}
+          </button>
+        ))}
+      </div>
+      {current != null && <SeasonInfo key={current} tmdbId={tmdbId} title={title} details={details} number={current} />}
+    </>
+  );
+}
+
 // Sinopsis de la temporada, sus capítulos (desplegables) y su tráiler
-function SeasonInfo({ row, details, number }: { row: FollowedShow; details: Details; number: number }) {
+function SeasonInfo({ tmdbId, title, details, number }: { tmdbId: number; title: string; details: TMDBFullDetails; number: number }) {
   const [season, setSeason] = useState<TMDBSeasonDetails | null | 'error'>(null);
 
   useEffect(() => {
     let active = true;
-    fetchSeasonInfo(row.tmdb_id, number).then(s => { if (active) setSeason(s); }, err => {
+    fetchSeasonInfo(tmdbId, number).then(s => { if (active) setSeason(s); }, err => {
       console.error(err);
       if (active) setSeason('error');
     });
     return () => { active = false; };
-  }, [row.tmdb_id, number]);
+  }, [tmdbId, number]);
 
   if (season === null) return <div id="show-info-season"><p className="detail-loading">Cargando capítulos…</p></div>;
   if (season === 'error') return <div id="show-info-season"><p className="detail-loading">No se pudieron cargar los capítulos.</p></div>;
@@ -120,7 +132,7 @@ function SeasonInfo({ row, details, number }: { row: FollowedShow; details: Deta
           ))}
         </ol>
       )}
-      <Trailer title={row.title} details={details} season={season} />
+      <Trailer title={title} details={details} season={season} />
     </div>
   );
 }

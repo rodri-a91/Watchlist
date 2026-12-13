@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ComponentType, useEffect, useRef, useState } from 'react';
 import { DetailExtra } from '@/components/detail/DetailExtra';
 import { DetailHero } from '@/components/detail/DetailHero';
 import { Dialog } from '@/components/Dialog';
@@ -14,6 +14,14 @@ export interface FollowControl {
   toggle: (item: WatchlistItem) => Promise<unknown>;
 }
 
+// Temporadas y capítulos de una serie: también son de Próximos, así que los pasa la app
+export type SeasonsView = ComponentType<{
+  tmdbId: number;
+  title: string;
+  details: TMDBFullDetails;
+  initialSeason: number | null;
+}>;
+
 type Loaded =
   | { state: 'loading' }
   | { state: 'error' }
@@ -22,10 +30,11 @@ type Loaded =
 interface Props {
   item: WatchlistItem;
   follow?: FollowControl;
+  Seasons?: SeasonsView;
   onClose: () => void;
 }
 
-export function DetailDialog({ item, follow, onClose }: Props) {
+export function DetailDialog({ item, follow, Seasons, onClose }: Props) {
   const { toggleWatched, openEditDialog } = useWatchlist();
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
   const contentRef = useRef<HTMLDivElement>(null);
@@ -33,11 +42,13 @@ export function DetailDialog({ item, follow, onClose }: Props) {
 
   // Primero se pinta lo que ya hay en local; sinopsis, reparto, etc. llegan después
   const { type, tmdb_id, season_number } = item;
+  // Serie con bloque de temporadas: la sinopsis y el tráiler de la temporada ya van en él
+  const withSeasons = type === 'tv' && !!Seasons;
   useEffect(() => {
     let active = true;  // se cerró o se abrió otro título: la respuesta se descarta
     Promise.all([
       fetchFullDetails(type, tmdb_id),
-      season_number != null
+      season_number != null && !withSeasons
         ? fetchSeasonDetails(tmdb_id, season_number, SEASON_WITH_VIDEOS).catch(() => null)
         : null,
     ]).then(([details, season]) => {
@@ -47,7 +58,7 @@ export function DetailDialog({ item, follow, onClose }: Props) {
       if (active) setLoaded({ state: 'error' });
     });
     return () => { active = false; };
-  }, [type, tmdb_id, season_number]);
+  }, [type, tmdb_id, season_number, withSeasons]);
 
   return (
     <Dialog className="dialog detail-dialog" ariaLabel="Ficha del título" onClose={onClose} closeOnBackdrop>
@@ -62,7 +73,14 @@ export function DetailDialog({ item, follow, onClose }: Props) {
           <div id="detail-extra">
             {loaded.state === 'loading' && <p className="detail-loading">Cargando ficha…</p>}
             {loaded.state === 'error' && <p className="detail-loading">No se pudo cargar la ficha de TMDB.</p>}
-            {loaded.state === 'ready' && <DetailExtra item={item} details={loaded.details} season={loaded.season} />}
+            {loaded.state === 'ready' && (withSeasons ? (
+              <>
+                <DetailExtra item={item} details={loaded.details} withTrailer={false} />
+                <Seasons tmdbId={tmdb_id} title={item.title} details={loaded.details} initialSeason={season_number} />
+              </>
+            ) : (
+              <DetailExtra item={item} details={loaded.details} season={loaded.season} />
+            ))}
           </div>
           <div className="detail-actions">
             {item.type === 'tv' && follow && (

@@ -4,7 +4,7 @@ import type { WatchlistItem } from '@/types/api';
 import { toggledSet } from '@/utils/sets';
 import { useWatchlist } from '../hooks/useWatchlist';
 import { filterItems, presentGenres, sortItems, type TypeFilter } from '../utils/items';
-import { DetailDialog, type FollowControl } from './DetailDialog';
+import { DetailDialog, type FollowControl, type SeasonsView } from './DetailDialog';
 import { Filters } from './Filters';
 import { ItemCard, type WatchPhase } from './ItemCard';
 
@@ -30,9 +30,10 @@ function cardRects(grid: HTMLElement | null): Map<string, DOMRect> {
 interface Props {
   hidden: boolean;
   follow?: FollowControl;   // botón "Seguir en Próximos" de la ficha
+  Seasons?: SeasonsView;    // temporadas y capítulos en la ficha de las series
 }
 
-export function WatchlistSection({ hidden, follow }: Props) {
+export function WatchlistSection({ hidden, follow, Seasons }: Props) {
   const { items, status, toggleWatched, deleteItem, openEditDialog } = useWatchlist();
 
   // Preferencias guardadas: se leen una sola vez, al montar
@@ -169,7 +170,7 @@ export function WatchlistSection({ hidden, follow }: Props) {
         <p className="loading-state">No se pudo cargar tu lista. Recarga la página para reintentarlo.</p>
       )}
       {detailItem && (
-        <DetailDialog key={detailItem.id} item={detailItem} follow={follow} onClose={() => setDetailId(null)} />
+        <DetailDialog key={detailItem.id} item={detailItem} follow={follow} Seasons={Seasons} onClose={() => setDetailId(null)} />
       )}
     </section>
   );
