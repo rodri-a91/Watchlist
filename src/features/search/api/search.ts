@@ -13,9 +13,13 @@ export interface SearchItem {
   rating: number | null;
 }
 
-export async function searchTMDB(query: string, signal?: AbortSignal): Promise<SearchItem[]> {
-  const data = await tmdbGet<{ results: TMDBSearchResult[] }>('/search/multi', { query, include_adult: 'false' }, signal);
+// onlySeries: busca solo series. Filtrarlas después no basta: con un título muy usado
+// (p. ej. "batman") las películas ocupan casi toda la página de resultados.
+export async function searchTMDB(query: string, onlySeries: boolean, signal?: AbortSignal): Promise<SearchItem[]> {
+  const data = await tmdbGet<{ results: TMDBSearchResult[] }>(
+    onlySeries ? '/search/tv' : '/search/multi', { query, include_adult: 'false' }, signal);
   return data.results
+    .map(r => (onlySeries ? { ...r, media_type: 'tv' as const } : r))  // /search/tv no trae media_type
     .filter(r => r.media_type === 'movie' || r.media_type === 'tv')
     .filter(r => r.poster_path)                       // sin póster, fuera
     .filter(r => r.release_date || r.first_air_date)  // sin año, fuera

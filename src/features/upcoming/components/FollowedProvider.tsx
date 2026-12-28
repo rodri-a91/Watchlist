@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useToast } from '@/components/toast/useToast';
+import { useOnReturn } from '@/hooks/useOnReturn';
+import { useToday } from '@/hooks/useToday';
+import { ROW_GONE } from '@/lib/expectRow';
+import { createRowWriter } from '@/lib/rowWriter';
 import { fetchSuggestedPlatforms } from '@/lib/tmdb';
 import type { FollowedShow } from '@/types/api';
 import { deleteFollowed, fetchFollowed, insertFollowed, updateFollowed } from '../api/followed';
 import {
-  fetchSeasonForSchedule, forgetScheduleCache, loadSchedule, pruneScheduleCache, readScheduleCache, writeScheduleCache,
+  fetchSeasonForSchedule, forgetScheduleCache, loadSchedule, pruneScheduleCache, readScheduleCache, updateScheduleCache,
 } from '../api/schedule';
 import { FollowedContext, type FollowedValue, type ShowRef } from '../followed-context';
-import { mergeSeason } from '../lib/schedule';
+import { mergeSeason, todayISO } from '../lib/schedule';
 import type { Show } from '../types';
 import { ShowDialog } from './ShowDialog';
 
@@ -25,6 +30,8 @@ export function FollowedProvider({ children }: { children: ReactNode }) {
   followedRef.current = followed;
   const schedulesRef = useRef(schedules);
   schedulesRef.current = schedules;
+  const [writer] = useState(() => createRowWriter<FollowedShow>());
+  const showToast = useToast();
   const followingNow = useRef(new Set<number>());  // evita duplicar la serie con un doble clic
 
   const updateSchedules = useCallback((change: (map: Map<number, Show>) => void) => {
@@ -49,6 +56,7 @@ export function FollowedProvider({ children }: { children: ReactNode }) {
     rows.forEach(row => loadingIds.current.add(row.tmdb_id));
     setSchedulesLoading(true);
 
+    let failed = 0;
     let pending: Show[] = [];
     let timer: ReturnType<typeof setTimeout> | null = null;
     const flush = () => {
@@ -67,28 +75,43 @@ export function FollowedProvider({ children }: { children: ReactNode }) {
 
     await Promise.all(rows.map(async row => {
       try {
-        pending.push(await loadSchedule(row, force));
-        staleIds.current.delete(row.tmdb_id);
+        const { show, complete } = await loadSchedule(row, force, schedulesRef.current.get(row.tmdb_id));
+        pending.push(show);
+        if (complete) staleIds.current.delete(row.tmdb_id);
+        else {
+          staleIds.current.add(row.tmdb_id);
+          failed++;
+        }
         if (!timer) timer = setTimeout(flush, 300);
       } catch (err) {
         // Si había una versión caducada en pantalla, se queda (y se reintenta la próxima vez)
         console.error(`Error cargando el calendario de ${row.title}:`, err);
+        failed++;
       } finally {
         loadingIds.current.delete(row.tmdb_id);
       }
     }));
     flush();
     setSchedulesLoading(loadingIds.current.size > 0);
-  }, [updateSchedules]);
+    // Solo si lo ha pedido el usuario: lo que se carga solo se reintenta solo
+    if (force && failed > 0) {
+      showToast(failed === 1 ? 'TMDB ha fallado con una serie: puede que no esté al día'
+        : `TMDB ha fallado con ${failed} series: puede que no estén al día`, { duration: 4000 });
+    }
+  }, [showToast, updateSchedules]);
 
-  const load = useCallback(async () => {
-    setStatus('loading');
+  // quiet: relectura con la sección ya en pantalla. Si falla o algo ha cambiado mientras
+  // tanto, se queda la lista que había.
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setStatus('loading');
+    const before = followedRef.current;
     const { data, error } = await fetchFollowed();
     if (error) {
       console.error(error);
-      setStatus('error');
+      if (!quiet) setStatus('error');
       return;
     }
+    if (quiet && (writer.busy() || followedRef.current !== before)) return;
     followedRef.current = data ?? [];
     setFollowed(followedRef.current);
     pruneScheduleCache(new Set(followedRef.current.map(row => row.tmdb_id)));
@@ -99,17 +122,29 @@ export function FollowedProvider({ children }: { children: ReactNode }) {
     staleIds.current.clear();
     for (const row of followedRef.current) {
       const cached = readScheduleCache(row.tmdb_id);
-      if (!cached) continue;
-      next.set(row.tmdb_id, cached.show);
-      if (!cached.fresh) staleIds.current.add(row.tmdb_id);
+      if (cached && !next.has(row.tmdb_id)) next.set(row.tmdb_id, cached.show);
+      // En pantalla pero sin caché (localStorage lleno o bloqueado): no se sabe de cuándo es
+      if (next.has(row.tmdb_id) && !cached?.fresh) staleIds.current.add(row.tmdb_id);
     }
     schedulesRef.current = next;
     setSchedules(next);
     setStatus('ready');
     refreshSchedules(false);
-  }, [refreshSchedules]);
+  }, [refreshSchedules, writer]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Al volver después de un rato, o al cambiar de día con la app abierta, se relee la lista
+  // y se renuevan los calendarios caducados
+  const reload = () => { if (status === 'ready' && !writer.busy()) load({ quiet: true }); };
+  useOnReturn(reload);
+  const today = useToday(todayISO);
+  const loadedDay = useRef(today);
+  useEffect(() => {
+    if (loadedDay.current === today) return;
+    loadedDay.current = today;
+    reload();
+  });
 
   // Carga los capítulos de una temporada que aún no estaba (p. ej. al elegirla en la hoja)
   const ensureSeasonLoaded = useCallback(async (tmdbId: number, seasonNumber: number | null) => {
@@ -121,7 +156,7 @@ export function FollowedProvider({ children }: { children: ReactNode }) {
       if (!current) return;  // dejada de seguir mientras tanto
       const merged = mergeSeason(current, detail);
       updateSchedules(map => map.set(tmdbId, merged));
-      writeScheduleCache(merged);
+      updateScheduleCache(merged);
     } catch (err) {
       console.error('Error cargando temporada:', err);
     }
@@ -176,15 +211,19 @@ export function FollowedProvider({ children }: { children: ReactNode }) {
   const setSeenPointer = useCallback(async (tmdbId: number, season: number | null, episode: number | null) => {
     const row = followedRef.current.find(f => f.tmdb_id === tmdbId);
     if (!row) return;
-    const apply = (seen_season: number | null, seen_episode: number | null) =>
-      setFollowed(list => list.map(f => (f.id === row.id ? { ...f, seen_season, seen_episode } : f)));
-    apply(season, episode);
-    const { error } = await updateFollowed(row.id, { seen_season: season, seen_episode: episode });
+    const apply = (changes: Partial<FollowedShow>) => {
+      followedRef.current = followedRef.current.map(f => (f.id === row.id ? { ...f, ...changes } : f));
+      setFollowed(followedRef.current);
+    };
+    const updates = { seen_season: season, seen_episode: episode };
+    apply(updates);
+    const { error, revert } = await writer.write(row, updates, () => updateFollowed(row.id, updates));
     if (error) {
-      apply(row.seen_season, row.seen_episode);
+      apply(revert);
       alert('Error: ' + error.message);
+      if (error.code === ROW_GONE) load({ quiet: true });
     }
-  }, []);
+  }, [load, writer]);
 
   const openShowDialog = useCallback((tmdbId: number) => {
     if (followedRef.current.some(f => f.tmdb_id === tmdbId)) setShowDialogId(tmdbId);

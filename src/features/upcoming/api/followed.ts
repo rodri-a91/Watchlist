@@ -1,4 +1,5 @@
 // Tabla followed_shows en Supabase: series seguidas en Próximos
+import { expectRow } from '@/lib/expectRow';
 import { supabase } from '@/lib/supabase';
 import type { FollowedShow } from '@/types/api';
 
@@ -17,5 +18,5 @@ export function deleteFollowed(id: string) {
 }
 
 export function updateFollowed(id: string, updates: Partial<FollowedShow>) {
-  return table().update(updates).eq('id', id);
+  return expectRow(table().update(updates).eq('id', id).select('id'));
 }

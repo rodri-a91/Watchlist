@@ -5,7 +5,8 @@ const DEBOUNCE_MS = 350;
 
 // Búsqueda con debounce: espera a que se deje de escribir y cancela la petición
 // anterior (AbortController) para que una respuesta lenta no pise a la nueva.
-export function useSearch() {
+// onlySeries: en Próximos solo se buscan series; al cambiar, se repite la búsqueda.
+export function useSearch(onlySeries: boolean) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchItem[] | null>(null);
   const [status, setStatus] = useState<'' | '…' | 'error'>('');
@@ -31,7 +32,7 @@ export function useSearch() {
     timer.current = window.setTimeout(async () => {
       const c = controller.current = new AbortController();
       try {
-        const found = await searchTMDB(q, c.signal);
+        const found = await searchTMDB(q, onlySeries, c.signal);
         if (c.signal.aborted) return;
         setStatus('');
         setResults(found);
@@ -41,7 +42,12 @@ export function useSearch() {
         setStatus('error');
       }
     }, DEBOUNCE_MS);
-  }, []);
+  }, [onlySeries]);
+
+  // `search` cambia con onlySeries: lo escrito se vuelve a buscar en el sitio nuevo
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  useEffect(() => { if (queryRef.current.trim()) search(queryRef.current); }, [search]);
 
   const clear = useCallback(() => {
     cancel();

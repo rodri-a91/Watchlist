@@ -29,9 +29,15 @@ export function AppMain() {
 }
 
 function WithFollowed() {
-  const search = useSearch();
+  const [tab, setTab] = useState<Tab>(() => loadPrefs().tab);
+  const search = useSearch(tab === 'upcoming');
   const { followedRow, followShow } = useFollowed();
   const showToast = useToast();
+
+  function changeTab(next: Tab) {
+    setTab(next);
+    savePrefs({ tab: next });
+  }
 
   function onItemAdded(item: WatchlistItem) {
     search.clear();
@@ -45,21 +51,15 @@ function WithFollowed() {
 
   return (
     <WatchlistProvider onItemAdded={onItemAdded}>
-      <Main search={search} />
+      <Main search={search} tab={tab} onTab={changeTab} />
     </WatchlistProvider>
   );
 }
 
-function Main({ search }: { search: Search }) {
-  const [tab, setTab] = useState<Tab>(() => loadPrefs().tab);
+function Main({ search, tab, onTab }: { search: Search; tab: Tab; onTab: (tab: Tab) => void }) {
   const { items, openAddDialog } = useWatchlist();
   const { followedRow, followShow, unfollowShow, openShowDialog } = useFollowed();
   const upcoming = tab === 'upcoming';
-
-  function changeTab(next: Tab) {
-    setTab(next);
-    savePrefs({ tab: next });
-  }
 
   function onSelect(item: SearchItem) {
     if (!upcoming) return openAddDialog(item);
@@ -70,7 +70,7 @@ function Main({ search }: { search: Search }) {
 
   return (
     <main>
-      <Tabs tab={tab} onChange={changeTab} />
+      <Tabs tab={tab} onChange={onTab} />
 
       <SearchSection
         query={search.query} onQueryChange={search.search} status={search.status} results={search.results}

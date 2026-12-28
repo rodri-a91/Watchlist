@@ -1,11 +1,11 @@
 // Calendario de cada serie seguida, sacado de TMDB y guardado en el navegador
 import { keysWithPrefix, readJSON, removeKey, writeJSON } from '@/lib/storage';
 import {
-  ENGLISH, fetchSeasonDetails, fetchTVDetails, forgetTVDetails, SEASON_WITH_VIDEOS, tmdbLimit,
+  ENGLISH, fetchSeasonDetails, fetchTVDetails, forgetTVDetails, SEASON_WITH_VIDEOS, TMDBError, tmdbLimit,
 } from '@/lib/tmdb';
 import type { FollowedShow } from '@/types/api';
 import type { TMDBEpisode, TMDBSeasonDetails } from '@/types/tmdb';
-import { normalizeShow, scheduleTTL, seasonsToFetch, todayISO } from '../lib/schedule';
+import { keepSeasons, normalizeShow, scheduleTTL, seasonsToFetch, todayISO } from '../lib/schedule';
 import type { Show } from '../types';
 
 // ---- Caché de calendarios (por navegador) ----
@@ -22,8 +22,15 @@ export function readScheduleCache(tmdbId: number): { show: Show; fresh: boolean 
   return { show: cached.show, fresh };
 }
 
-export function writeScheduleCache(show: Show): void {
-  writeJSON(scheduleKey(show.tmdbId), { fetchedAt: Date.now(), show });
+// fetchedAt 0: se guarda para pintarla, pero cuenta como caducada y se vuelve a pedir
+function writeScheduleCache(show: Show, fetchedAt: number): void {
+  writeJSON(scheduleKey(show.tmdbId), { fetchedAt, show });
+}
+
+// Guarda una serie a la que se le ha añadido una temporada, sin tocar la fecha: el resto
+// de sus datos siguen siendo igual de viejos
+export function updateScheduleCache(show: Show): void {
+  writeScheduleCache(show, readJSON<{ fetchedAt?: number }>(scheduleKey(show.tmdbId))?.fetchedAt ?? 0);
 }
 
 export function forgetScheduleCache(tmdbId: number): void {
@@ -38,16 +45,26 @@ export function pruneScheduleCache(followedIds: Set<number>): void {
 }
 
 // Pide a TMDB el calendario de una serie y lo guarda en la caché.
-// force: "Actualizar", olvida también la ficha que hubiera en memoria
-export async function loadSchedule(row: FollowedShow, force: boolean): Promise<Show> {
-  if (force) forgetTVDetails(row.tmdb_id);
+// previous: la versión que hay en pantalla. Si falla alguna temporada se conservan sus
+// capítulos y complete es false: no cuenta como al día y se reintentará.
+export async function loadSchedule(
+  row: FollowedShow, force: boolean, previous?: Show,
+): Promise<{ show: Show; complete: boolean }> {
+  // Si no, "Actualizar" (o renovar una caducada) reutilizaría la ficha que hay en memoria
+  if (force || previous) forgetTVDetails(row.tmdb_id);
   const details = await tmdbLimit(() => fetchTVDetails(row.tmdb_id));
   const numbers = seasonsToFetch(details, row.seen_season, todayISO());
+  const failed: number[] = [];
   const seasons = await Promise.all(numbers.map(n =>
-    tmdbLimit(() => fetchSeasonDetails(row.tmdb_id, n)).catch(() => null)));
-  const show = normalizeShow(details, seasons);
-  writeScheduleCache(show);
-  return show;
+    tmdbLimit(() => fetchSeasonDetails(row.tmdb_id, n)).catch(err => {
+      // 404: TMDB no tiene esa temporada (p. ej. la borró). Reintentarlo no serviría de nada
+      if (!(err instanceof TMDBError && err.status === 404)) failed.push(n);
+      return null;
+    })));
+  const show = keepSeasons(normalizeShow(details, seasons), previous, failed);
+  const complete = failed.length === 0;
+  writeScheduleCache(show, complete ? Date.now() : 0);
+  return { show, complete };
 }
 
 export function fetchSeasonForSchedule(tmdbId: number, seasonNumber: number): Promise<TMDBSeasonDetails> {

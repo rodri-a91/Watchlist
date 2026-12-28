@@ -26,8 +26,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return !error;  // si va bien, onAuthStateChange actualiza `user`
   }, []);
 
+  // scope local: borra la sesión de este dispositivo aunque no haya red. Con el valor por
+  // defecto (global), sin conexión no se salía, y con ella se cerraban también las demás.
   const signOut = useCallback(async () => {
-    await supabase?.auth.signOut();
+    await supabase?.auth.signOut({ scope: 'local' });
   }, []);
 
   const value = useMemo(() => ({ user, signIn, signOut }), [user, signIn, signOut]);

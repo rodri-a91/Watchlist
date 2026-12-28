@@ -10,5 +10,5 @@ node_modules/
 dist/
 
 # Claves locales (en Vercel van como variables de entorno)
-.env.local
-.env.*.local
+.env*
+!.env.example

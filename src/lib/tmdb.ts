@@ -12,10 +12,19 @@ export const TMDB_BACKDROP = 'https://image.tmdb.org/t/p/w780';
 
 type Params = Record<string, string>;
 
+// Con el código HTTP, para distinguir "no existe" (404) de un fallo pasajero
+export class TMDBError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super('Error consultando TMDB');
+    this.status = status;
+  }
+}
+
 export async function tmdbGet<T>(path: string, params: Params = {}, signal?: AbortSignal): Promise<T> {
   const qs = new URLSearchParams({ api_key: env.TMDB_API_KEY, language: 'es-ES', ...params });
   const res = await fetch(`${TMDB_BASE}${path}?${qs}`, { signal });
-  if (!res.ok) throw new Error('Error consultando TMDB');
+  if (!res.ok) throw new TMDBError(res.status);
   return res.json() as Promise<T>;
 }
 

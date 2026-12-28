@@ -136,13 +136,13 @@ La pestaña **Próximos** es una lista aparte de series seguidas, con la agenda 
 - **Calendario**: vista mensual. En el móvil las celdas solo llevan puntos y, al tocar un día, sus lanzamientos salen debajo.
 - **Voy por**: en la ficha de la serie, pulsa el último capítulo que has visto. La app solo lo usa para decirte si vas al día o cuántos te faltan; no lleva el seguimiento capítulo a capítulo.
 
-Los datos de TMDB se guardan 12 horas en el navegador (`localStorage`). El botón **Actualizar** fuerza la recarga.
+Los datos de TMDB se guardan 12 horas en el navegador (`localStorage`). El botón **Actualizar** fuerza la recarga. Si TMDB falla con alguna temporada, se mantienen los datos anteriores y se reintenta la próxima vez.
 
 **Limitación conocida**: TMDB da el día de emisión pero no la hora. Una serie de EE. UU. que se emite de noche allí aparece un día antes de cuando se puede ver en España.
 
 ## Tests
 
-La lógica de fechas y calendario (`src/features/upcoming/lib/schedule.ts`) tiene tests con Vitest:
+Con Vitest, sin red ni Supabase. Cubren la lógica de fechas y calendario (`src/features/upcoming/lib/schedule.ts`), la caché de calendarios, el buscador, el orden de los guardados (`src/lib/rowWriter.ts`) y las consultas sin sesión (`src/lib/sessionFetch.ts`):
 
 ```
 npm test
@@ -177,4 +177,8 @@ Mismo flujo en [netlify.com](https://netlify.com): comando de build `npm run bui
 
 Este proyecto usa autenticación por email + contraseña gestionada por Supabase Auth. Solo el usuario que tú crees en Supabase puede acceder, y cada usuario solo ve sus propias filas (`user_id` + RLS). Las claves de las variables `VITE_*` acaban dentro del JavaScript que descarga el navegador, así que no son secretas, pero son seguras de exponer: la `SUPABASE_ANON_KEY` está diseñada para eso y, gracias a las políticas RLS, no permite leer ni escribir nada sin haber iniciado sesión. La `TMDB_API_KEY` tampoco es sensible.
 
-La sesión se guarda en `localStorage` del navegador, así que solo necesitas hacer login una vez por dispositivo. Si quieres invalidar todas las sesiones, en Supabase puedes ir a **Authentication → Users**, abrir tu usuario y forzar logout.
+La sesión se guarda en `localStorage` del navegador, así que solo necesitas hacer login una vez por dispositivo. Si quieres invalidar todas las sesiones, en Supabase puedes ir a **Authentication → Users**, abrir tu usuario y forzar logout: el botón **Salir** solo cierra la de ese dispositivo.
+
+Si la sesión caduca y no se puede renovar, `supabase-js` consulta con la clave pública sin avisar, y RLS responde "0 filas" en vez de un error. `src/lib/sessionFetch.ts` corta esas consultas para que se vean como lo que son.
+
+`vercel.json` añade las cabeceras de seguridad. La CSP solo deja conectar con los servicios que usa la app: si añades otro (o un dominio propio para Supabase), ponlo también ahí.

@@ -136,6 +136,19 @@ export function mergeSeason(show: Show, seasonDetail: TMDBSeasonDetails): Show {
   };
 }
 
+// Recupera de la versión anterior las temporadas que TMDB no ha devuelto esta vez, para que
+// un fallo pasajero no vacíe la agenda. Devuelve una serie nueva.
+export function keepSeasons(show: Show, previous: Show | undefined, numbers: number[]): Show {
+  const kept = numbers.filter(n => previous?.loaded.includes(n) && !show.loaded.includes(n));
+  if (!previous || kept.length === 0) return show;
+  return {
+    ...show,
+    episodes: [...show.episodes, ...previous.episodes.filter(e => kept.includes(e.season))]
+      .sort((a, b) => a.season - b.season || a.episode - b.episode),
+    loaded: [...show.loaded, ...kept].sort((a, b) => a - b),
+  };
+}
+
 // ---- Lanzamientos ----
 
 // Agrupa los capítulos de una serie que salen el mismo día en un "lanzamiento".

@@ -17,18 +17,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <script>
-    // Tema antes de pintar, para que en modo claro no haya un destello oscuro al cargar:
-    // el elegido con el botón o, si no hay ninguno, el del sistema
-    (function () {
-      var theme;
-      try { theme = localStorage.getItem('watchlist:theme'); } catch (e) {}
-      if (theme !== 'light' && theme !== 'dark') {
-        theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-      }
-      document.documentElement.dataset.theme = theme;
-    })();
-  </script>
+  <!-- Tema antes de pintar. En archivo aparte: la CSP (vercel.json) no permite scripts en línea -->
+  <script src="/theme-init.js"></script>
 </head>
 <body>
   <div id="root"></div>

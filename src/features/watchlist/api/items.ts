@@ -1,5 +1,6 @@
 // Tabla watchlist_items en Supabase. Cada función devuelve { data, error } tal cual
 // los da Supabase: quien llama decide qué hacer con el error.
+import { expectRow } from '@/lib/expectRow';
 import { supabase } from '@/lib/supabase';
 import type { WatchlistItem } from '@/types/api';
 
@@ -19,7 +20,7 @@ export function insertItem(item: NewItem) {
 }
 
 export function updateItemRow(id: string, updates: Partial<WatchlistItem>) {
-  return table().update(updates).eq('id', id);
+  return expectRow(table().update(updates).eq('id', id).select('id'));
 }
 
 export function deleteItemRow(id: string) {

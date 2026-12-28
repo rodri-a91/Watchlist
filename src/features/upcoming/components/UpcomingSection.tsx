@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useToday } from '@/hooks/useToday';
 import { loadPrefs, savePrefs, type UpcomingView } from '@/lib/prefs';
 import { useFollowed } from '../hooks/useFollowed';
 import { groupDrops, shiftMonth, todayISO } from '../lib/schedule';
@@ -24,7 +25,7 @@ export function UpcomingSection({ hidden }: { hidden: boolean }) {
     }),
   };
 
-  const today = todayISO();
+  const today = useToday(todayISO);
   const entries = useMemo(
     () => followed.map(row => ({ row, show: schedules.get(row.tmdb_id) ?? null })),
     [followed, schedules],

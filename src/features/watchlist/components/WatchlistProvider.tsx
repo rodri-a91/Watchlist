@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useToast } from '@/components/toast/useToast';
+import { useOnReturn } from '@/hooks/useOnReturn';
+import { ROW_GONE } from '@/lib/expectRow';
+import { createRowWriter } from '@/lib/rowWriter';
 import type { WatchlistItem } from '@/types/api';
 import { deleteItemRow, fetchItems, insertItem, restoreItemRow, updateItemRow, type NewItem } from '../api/items';
 import { itemLabel } from '../utils/items';
@@ -14,6 +17,11 @@ const backfillTried = new Set<string>();
 const missingDuration = (i: WatchlistItem) => i.duration_minutes == null;
 const missingEpisodes = (i: WatchlistItem) => i.type === 'tv' && i.episode_count == null;
 const missingRating   = (i: WatchlistItem) => i.rating == null;
+
+const UNDO_MS = 5000;
+// Al borrar, la tarjeta siguiente ocupa el hueco al momento: sin esta pausa, un doble clic
+// en ✕ borraría dos títulos
+const DELETE_PAUSE_MS = 400;
 
 interface Props {
   children: ReactNode;
@@ -38,6 +46,13 @@ export function WatchlistProvider({ children, onItemAdded }: Props) {
   // que si no vería la lista del momento en que empezó
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  // Actualiza las dos a la vez, sin esperar a que React repinte
+  const changeItems = useCallback((change: (list: WatchlistItem[]) => WatchlistItem[]) => {
+    itemsRef.current = change(itemsRef.current);
+    setItems(itemsRef.current);
+  }, []);
+
+  const [writer] = useState(() => createRowWriter<WatchlistItem>());
 
   const backfill = useCallback(async () => {
     const pending = itemsRef.current.filter(i =>
@@ -61,24 +76,28 @@ export function WatchlistProvider({ children, onItemAdded }: Props) {
       if (Object.keys(updates).length === 0) continue;
       const { error } = await updateItemRow(item.id, updates);
       if (error) { console.error('Error guardando duración/capítulos:', error); continue; }
-      setItems(list => list.map(i => (i.id === item.id ? { ...i, ...updates } : i)));
+      changeItems(list => list.map(i => (i.id === item.id ? { ...i, ...updates } : i)));
     }
-  }, []);
+  }, [changeItems]);
 
-  const load = useCallback(async () => {
+  // quiet: relectura con la lista ya en pantalla. Si falla o algo ha cambiado mientras
+  // tanto, se queda lo que había.
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    const before = itemsRef.current;
     const { data, error } = await fetchItems();
     if (error) {
       console.error(error);
-      setStatus('error');
+      if (!quiet) setStatus('error');
       return;
     }
-    itemsRef.current = data ?? [];
-    setItems(itemsRef.current);
+    if (quiet && (writer.busy() || itemsRef.current !== before)) return;
+    changeItems(() => data ?? []);
     setStatus('ready');
     backfill();
-  }, [backfill]);
+  }, [backfill, changeItems, writer]);
 
   useEffect(() => { load(); }, [load]);
+  useOnReturn(() => { if (!writer.busy()) load({ quiet: true }); });
 
   const addItem = useCallback(async (item: NewItem) => {
     // Comprobación local antes de llamar al servidor (considera la temporada)
@@ -94,63 +113,83 @@ export function WatchlistProvider({ children, onItemAdded }: Props) {
       alert(error.code === '23505' ? `"${itemLabel(item)}" ya está en tu lista.` : 'Error: ' + error.message);
       return null;
     }
-    setItems(list => [data, ...list]);
+    changeItems(list => [data, ...list]);
     onItemAddedRef.current?.(data);
     return data;
-  }, []);
+  }, [changeItems]);
+
+  // Cambia un título al momento y lo guarda. Si falla, vuelve a lo último guardado
+  const saveItem = useCallback(async (item: WatchlistItem, updates: Partial<WatchlistItem>) => {
+    changeItems(list => list.map(i => (i.id === item.id ? { ...i, ...updates } : i)));
+    const { error, revert } = await writer.write(item, updates, () => updateItemRow(item.id, updates));
+    if (error) {
+      changeItems(list => list.map(i => (i.id === item.id ? { ...i, ...revert } : i)));
+      alert(error.code === '23505' ? 'Ya tienes esa temporada en tu lista.' : 'Error: ' + error.message);
+      if (error.code === ROW_GONE) load({ quiet: true });
+    }
+    return !error;
+  }, [changeItems, load, writer]);
 
   // Devuelve true si se ha guardado
   const updateItem = useCallback(async (id: string, updates: Partial<WatchlistItem>) => {
     const before = itemsRef.current.find(i => i.id === id);
-    if (!before) return false;
-    setItems(list => list.map(i => (i.id === id ? { ...i, ...updates } : i)));
-    const { error } = await updateItemRow(id, updates);
-    if (error) {
-      // Se revierten solo los campos cambiados
-      const prev = Object.fromEntries(Object.keys(updates).map(k => [k, before[k as keyof WatchlistItem]]));
-      setItems(list => list.map(i => (i.id === id ? { ...i, ...prev } : i)));
-      alert(error.code === '23505' ? 'Ya tienes esa temporada en tu lista.' : 'Error: ' + error.message);
-      return false;
-    }
-    return true;
-  }, []);
+    return before ? saveItem(before, updates) : false;
+  }, [saveItem]);
 
   const toggleWatched = useCallback(async (id: string) => {
     const item = itemsRef.current.find(i => i.id === id);
     if (!item) return;
     const watched = !item.watched;
-    const setWatched = (value: boolean) =>
-      setItems(list => list.map(i => (i.id === id ? { ...i, watched: value } : i)));
-    setWatched(watched);
-    const { error } = await updateItemRow(id, { watched });
-    if (error) { setWatched(!watched); alert('Error: ' + error.message); return; }
+    if (!await saveItem(item, { watched })) return;
     showToast(watched ? `"${itemLabel(item)}" ha sido vista` : `"${itemLabel(item)}" ya no está vista`);
-  }, [showToast]);
+  }, [saveItem, showToast]);
 
-  const restoreItem = useCallback(async (item: WatchlistItem, index: number) => {
-    setItems(list => [...list.slice(0, index), item, ...list.slice(index)]);
-    const { error } = await restoreItemRow(item);
-    if (error) {
-      setItems(list => list.filter(i => i !== item));
+  // Borrados que "Deshacer" puede recuperar. El aviso es uno solo, así que si se borran
+  // varios títulos seguidos se acumulan aquí y vuelven todos juntos.
+  const undoable = useRef<{ item: WatchlistItem; index: number }[]>([]);
+  const undoTimer = useRef<number | undefined>(undefined);
+  const lastDelete = useRef(0);
+  useEffect(() => () => clearTimeout(undoTimer.current), []);
+
+  const undoDeletes = useCallback(async () => {
+    const batch = undoable.current;
+    undoable.current = [];
+    // Del último al primero: cada uno encuentra la lista como estaba al borrarlo
+    changeItems(list => batch.reduceRight(
+      (l, { item, index }) => [...l.slice(0, index), item, ...l.slice(index)], list));
+    const results = await Promise.all(batch.map(({ item }) => restoreItemRow(item)));
+    const failed = new Set<WatchlistItem>();
+    batch.forEach(({ item }, i) => {
+      const { error } = results[i];
+      if (!error) return;
+      failed.add(item);
       alert(error.code === '23505' ? `"${itemLabel(item)}" ya está en tu lista.` : 'Error: ' + error.message);
-      return;
-    }
-    showToast(`"${itemLabel(item)}" ha vuelto a tu lista`);
-  }, [showToast]);
+    });
+    if (failed.size > 0) changeItems(list => list.filter(i => !failed.has(i)));
+    const restored = batch.filter(({ item }) => !failed.has(item));
+    if (restored.length === 1) showToast(`"${itemLabel(restored[0].item)}" ha vuelto a tu lista`);
+    else if (restored.length > 1) showToast(`${restored.length} títulos han vuelto a tu lista`);
+  }, [changeItems, showToast]);
 
   // Sin confirm(): se borra al momento y el aviso ofrece "Deshacer" unos segundos
   const deleteItem = useCallback(async (id: string) => {
+    if (Date.now() - lastDelete.current < DELETE_PAUSE_MS) return;
+    lastDelete.current = Date.now();
     const index = itemsRef.current.findIndex(i => i.id === id);
     if (index === -1) return;
     const item = itemsRef.current[index];
-    setItems(list => list.filter(i => i.id !== id));
+    changeItems(list => list.filter(i => i.id !== id));
     const { error } = await deleteItemRow(id);
     if (error) { alert('Error: ' + error.message); load(); return; }
-    showToast(`"${itemLabel(item)}" ha sido eliminada`, {
-      duration: 5000,
-      action: { label: 'Deshacer', onClick: () => restoreItem(item, index) },
+    undoable.current.push({ item, index });
+    clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => { undoable.current = []; }, UNDO_MS + 300);  // + el fundido del aviso
+    const count = undoable.current.length;
+    showToast(count === 1 ? `"${itemLabel(item)}" ha sido eliminada` : `${count} títulos eliminados`, {
+      duration: UNDO_MS,
+      action: { label: count === 1 ? 'Deshacer' : 'Deshacer todo', onClick: undoDeletes },
     });
-  }, [load, restoreItem, showToast]);
+  }, [changeItems, load, showToast, undoDeletes]);
 
   const openAddDialog = useCallback((item: AddCandidate) => setDialog({ mode: 'add', item }), []);
   const openEditDialog = useCallback((id: string) => {
